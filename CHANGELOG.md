@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-04
+
 ### Added
 
 - Route subagents through `tier/<name>` virtual models, with a model and effort per tier, set in `~/.pi/agent/subagent-tiers.json`.
@@ -9,3 +11,6 @@
 - Define named presets of tier models, with `extends` to build on another preset, and map each orchestrator provider to a default preset in `providerPresets`.
 - Apply a preset to a session with `/tiers <preset>`, return to the provider default with `/tiers auto`, and show the tiers in effect with `/tiers`.
 - Tell the orchestrator in its system prompt which tiers exist and which model each uses, so that it picks a tier for `Agent` and workflow `agent()` calls.
+
+[Unreleased]: https://github.com/patrick-lindemann/pi-subagent-tiers/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/patrick-lindemann/pi-subagent-tiers/releases/tag/v0.1.0

@@ -50,7 +50,11 @@ An agent file with `model:` keeps that model.
 
 ## Install
 
-Requires Pi 1.8 or later and pi-subagents. Clone the repository and add its path to `extensions` in `~/.pi/agent/settings.json`.
+Requires Pi 1.8 or later and pi-subagents.
+
+```sh
+pi install npm:@patrick-lindemann/pi-subagent-tiers
+```
 
 ## Develop
 
