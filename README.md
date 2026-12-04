@@ -47,7 +47,9 @@ With this file, a Claude orchestrator uses the `claude` preset and every other p
 - `effort` is optional: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Without it, the subagent keeps its own thinking level. If a model does not offer the level, Pi uses the nearest one it offers.
 - `providerPresets` maps each orchestrator provider to a preset ID. The key `default` covers all other providers.
 
-At session start, Pi shows an error for each invalid entry and for a preset that sets no model for a tier. It warns about a model that is not in the model catalog. The old `providers` key is no longer read, and the error says where to move it. Run `/reload` after each change.
+A preset does not have to set every tier. For a tier it leaves out, the subagent uses the preset's parents (`extends`), then the `default` preset. If none of them sets the tier, the subagent runs on the orchestrator's model, and Pi shows a warning at session start and each time a subagent uses that tier.
+
+At session start, Pi shows an error for each invalid entry. It warns about a model that is not in the model catalog. The old `providers` key is no longer read, and the error says where to move it. Run `/reload` after each change.
 
 ## Presets and `/tiers`
 
@@ -74,7 +76,7 @@ A subagent's tier comes from the first of these that applies:
 
 3. `defaultTier`.
 
-An agent file with `model:` keeps that model, because pi-subagents ranks it above the call. If `tier:` names a tier that does not exist, Pi shows an error at session start that names the agent file, and the agent uses `defaultTier`. If no preset applies, because the provider has no mapping and there is no `default`, calls stay unchanged and run on the orchestrator's model.
+An agent file with `model:` keeps that model, because pi-subagents ranks it above the call. If `tier:` names a tier that does not exist, Pi shows an error at session start that names the agent file, and the agent uses `defaultTier`. If no preset applies, because the provider has no mapping and there is no `default`, calls stay unchanged and run on the orchestrator's model. A call that names a tier then also runs on the orchestrator's model, with a warning.
 
 ## Limits
 
