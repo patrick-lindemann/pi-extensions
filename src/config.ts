@@ -4,17 +4,20 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
 export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export const DEFAULT_TIERS = ["fast", "balanced", "strong"];
-export const DEFAULT_TABLE = "default";
+export const DEFAULT_PROVIDER = "default";
+export const AUTO = "auto";
 
 export type Effort = (typeof EFFORTS)[number];
 export type Target = { provider: string; id: string; effort?: Effort };
+export type Preset = Map<string, Target>;
 export type Config = {
   tiers: string[];
   defaultTier?: string;
-  providers: Map<string, Map<string, Target>>;
+  presets: Map<string, Preset>;
+  providerPresets: Map<string, string>;
 };
 
-const TIER_NAME = /^[a-z0-9][a-z0-9_-]*$/i;
+const NAME = /^[a-z0-9][a-z0-9._-]*$/i;
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -23,14 +26,17 @@ function isObject(value: unknown): value is Record<string, unknown> {
 /**
  * Reads the tier config from a JSON file.
  *
- * The file holds `{ "tiers"?: string[], "defaultTier"?: string, "providers": { "<provider>": { "<tier>": { "model": "<provider>/<id>", "effort"?: "<level>" } } } }`.
- * The provider key `default` names the table for orchestrators whose provider has no table of its own.
- * A missing file yields the default tier names and no tables. Invalid entries are skipped and reported in `errors`.
+ * The file holds `tiers` (optional list of tier names), `defaultTier` (optional), `presets` and
+ * `providerPresets`. A preset maps each tier to `{ "model": "<provider>/<id>", "effort"?: "<level>" }`
+ * and may name another preset in `extends` to copy its tiers first. `providerPresets` maps an
+ * orchestrator provider, or `default`, to a preset ID.
+ * A missing file yields the default tier names and no presets. Invalid entries are skipped and
+ * reported in `errors`.
  *
  * @param path Path to the JSON file. Defaults to `subagent-tiers.json` in Pi's agent directory.
  */
 export function loadConfig(path = join(getAgentDir(), "subagent-tiers.json")): { config: Config; errors: string[] } {
-  const config: Config = { tiers: DEFAULT_TIERS, providers: new Map() };
+  const config: Config = { tiers: DEFAULT_TIERS, presets: new Map(), providerPresets: new Map() };
   const errors: string[] = [];
   let raw: string;
   try {
@@ -52,12 +58,15 @@ export function loadConfig(path = join(getAgentDir(), "subagent-tiers.json")): {
     errors.push(`${path} must contain a JSON object`);
     return { config, errors };
   }
+  if (data.providers !== undefined) {
+    errors.push(`"providers" is no longer read: move its tables to "presets" and map providers in "providerPresets"`);
+  }
 
   if (data.tiers !== undefined) {
     const tiers = Array.isArray(data.tiers) ? data.tiers : [];
-    const valid = tiers.filter((tier): tier is string => typeof tier === "string" && TIER_NAME.test(tier));
+    const valid = tiers.filter((tier): tier is string => typeof tier === "string" && NAME.test(tier));
     if (valid.length === 0 || valid.length !== tiers.length) {
-      errors.push(`"tiers" must be a non-empty list of names made of letters, digits, "-" and "_"`);
+      errors.push(`"tiers" must be a non-empty list of names made of letters, digits, ".", "-" and "_"`);
     }
     if (valid.length > 0) {
       config.tiers = [...new Set(valid)];
@@ -72,32 +81,83 @@ export function loadConfig(path = join(getAgentDir(), "subagent-tiers.json")): {
     }
   }
 
-  if (data.providers !== undefined && !isObject(data.providers)) {
-    errors.push(`"providers" must be an object`);
-    return { config, errors };
+  const rawPresets = isObject(data.presets) ? data.presets : {};
+  if (data.presets !== undefined && !isObject(data.presets)) {
+    errors.push(`"presets" must be an object`);
   }
-  for (const [provider, table] of Object.entries(data.providers ?? {})) {
-    if (!isObject(table)) {
-      errors.push(`skipped provider ${JSON.stringify(provider)}: its value must be an object`);
+  for (const id of Object.keys(rawPresets)) {
+    if (!NAME.test(id) || id === AUTO) {
+      errors.push(`skipped preset ${JSON.stringify(id)}: the ID must be a name other than "${AUTO}"`);
       continue;
     }
-    const targets = new Map<string, Target>();
-    for (const [tier, entry] of Object.entries(table)) {
-      const where = `${provider}.${tier}`;
-      if (!config.tiers.includes(tier)) {
-        errors.push(`skipped ${where}: ${JSON.stringify(tier)} is not one of the tiers`);
-        continue;
-      }
-      const target = parseTarget(entry);
-      if (typeof target === "string") {
-        errors.push(`skipped ${where}: ${target}`);
-        continue;
-      }
-      targets.set(tier, target);
+    const preset = resolvePreset(id, rawPresets, config.tiers, errors, []);
+    if (preset) {
+      config.presets.set(id, preset);
     }
-    config.providers.set(provider, targets);
+  }
+
+  if (data.providerPresets !== undefined && !isObject(data.providerPresets)) {
+    errors.push(`"providerPresets" must be an object`);
+  }
+  for (const [provider, id] of Object.entries(isObject(data.providerPresets) ? data.providerPresets : {})) {
+    if (typeof id === "string" && config.presets.has(id)) {
+      config.providerPresets.set(provider, id);
+    } else {
+      errors.push(`skipped providerPresets.${provider}: ${JSON.stringify(id)} is not a valid preset`);
+    }
   }
   return { config, errors };
+}
+
+function resolvePreset(
+  id: string,
+  rawPresets: Record<string, unknown>,
+  tiers: string[],
+  errors: string[],
+  chain: string[],
+): Preset | undefined {
+  const raw = rawPresets[id];
+  if (!isObject(raw)) {
+    errors.push(`skipped preset ${JSON.stringify(id)}: its value must be an object`);
+    return undefined;
+  }
+  // Errors of a parent preset are reported when the parent itself loads, not again for each child.
+  const report = chain.length === 0 ? errors : [];
+  let preset: Preset = new Map();
+  if (raw.extends !== undefined) {
+    const parent = raw.extends;
+    if (typeof parent !== "string" || !(parent in rawPresets)) {
+      report.push(`skipped preset ${JSON.stringify(id)}: "extends" names no preset`);
+      return undefined;
+    }
+    if (parent === id || chain.includes(parent)) {
+      report.push(`skipped preset ${JSON.stringify(id)}: "extends" forms a cycle`);
+      return undefined;
+    }
+    const base = resolvePreset(parent, rawPresets, tiers, [], [...chain, id]);
+    if (!base) {
+      report.push(`skipped preset ${JSON.stringify(id)}: its parent ${JSON.stringify(parent)} is invalid`);
+      return undefined;
+    }
+    preset = new Map(base);
+  }
+  for (const [tier, entry] of Object.entries(raw)) {
+    if (tier === "extends") {
+      continue;
+    }
+    const where = `presets.${id}.${tier}`;
+    if (!tiers.includes(tier)) {
+      report.push(`skipped ${where}: ${JSON.stringify(tier)} is not one of the tiers`);
+      continue;
+    }
+    const target = parseTarget(entry);
+    if (typeof target === "string") {
+      report.push(`skipped ${where}: ${target}`);
+      continue;
+    }
+    preset.set(tier, target);
+  }
+  return preset;
 }
 
 function parseTarget(entry: unknown): Target | string {
@@ -120,10 +180,15 @@ function parseTarget(entry: unknown): Target | string {
 }
 
 /**
- * Returns the target of `tier` for an orchestrator on `provider`: the provider's own table first,
- * then the `default` table. Returns undefined when neither table sets the tier.
+ * Returns the ID of the preset in effect: the one applied in the session, else the preset mapped to
+ * the orchestrator's provider, else the `default` mapping. Returns undefined when none applies.
  */
-export function selectTarget(config: Config, provider: string | undefined, tier: string): Target | undefined {
-  const own = provider === undefined ? undefined : config.providers.get(provider)?.get(tier);
-  return own ?? config.providers.get(DEFAULT_TABLE)?.get(tier);
+export function selectPreset(config: Config, applied: string | undefined, provider: string | undefined) {
+  if (applied !== undefined && config.presets.has(applied)) {
+    return applied;
+  }
+  return (
+    (provider === undefined ? undefined : config.providerPresets.get(provider)) ??
+    config.providerPresets.get(DEFAULT_PROVIDER)
+  );
 }
