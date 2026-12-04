@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-04
+
+### Added
+
+- The `/usage` command opens a panel with a bar and reset time for every window and the balances of a provider. It has a tab for each provider that pi has models for and starts on the provider of the active model. `/usage <provider>` starts on another provider.
+- Providers: Antigravity (through the `agy` CLI), Grok (SuperGrok, through the Grok CLI login), MiniMax Token Plan, OpenRouter, DeepSeek, Moonshot and xAI API.
+- The Claude weekly Fable limit, shown in the status line next to the 5-hour limit by default.
+- Claude weekly Opus and Sonnet limits and extra usage, Codex model limits and credits, and every metered Copilot quota appear in `/usage`.
+- A `daily` window for providers with daily limits.
+- `barColor` sets the color of the `/usage` bars, globally or for each provider.
+- `tokenSpeed: true` shows the output speed of the last response, such as `TPS58` or `TPS1.2k`, as the status entry `pi-usage.tps`.
+- `providerOrder` sets the order of the `/usage` tabs. The provider of the active model stays first.
+- `enabled: false` under `providers` turns a provider off in the status line and in `/usage`.
+- `groups` selects the quota groups that `/usage` shows. Antigravity shows only its Gemini group by default.
+- `/usage` names the subscription, such as "Max 5x", for Claude, Codex, Kimi Code, GLM Coding Plan, GitHub Copilot and Grok.
+
+### Changed
+
+- The usage is the status entry `pi-usage.usage` and the extension no longer replaces pi's footer, so it works with other footer extensions. It drew its own footer with the usage after the model.
+- Without `windows` in the configuration, the status line shows the default windows of each provider. It showed only the 5-hour window. The `windows` setting accepts the window IDs of each provider, such as `fable` and `premium`. Copilot's `monthly` window is now `premium`.
+- Renamed the package to `@patrick-lindemann/pi-usage` and the configuration file to `usage.json`. `usage-footer.json` is still read when `usage.json` does not exist.
+
+### Removed
+
+- The `/usage-footer` command. Use `/usage`.
+- The `statusPlacement` option, because pi's footer now places the status entries of other extensions.
+
+### Fixed
+
+- Starting a session and switching models no longer wait for the usage request.
+- Switching sessions while the first usage request runs no longer leaves a refresh timer running.
+- A slow usage request that ends after a newer one no longer replaces the newer usage.
+
+## [0.2.1] - 2026-11-23
+
+### Changed
+
+- Releases publish to npm with trusted publishing.
+
 ## [0.2.0] - 2026-11-23
 
 ### Added
@@ -41,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Migrates the legacy `chatgpt-limit.json` configuration and the old
   `quotaWindow`/`displayMode` keys automatically.
 
-[Unreleased]: https://github.com/patrick-lindemann/pi-usage-footer/compare/v0.2.0...develop
-[0.2.0]: https://github.com/patrick-lindemann/pi-usage-footer/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/patrick-lindemann/pi-usage-footer/releases/tag/v0.1.0
+[Unreleased]: https://github.com/patrick-lindemann/pi-usage/compare/v0.3.0...develop
+[0.3.0]: https://github.com/patrick-lindemann/pi-usage/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/patrick-lindemann/pi-usage/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/patrick-lindemann/pi-usage/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/patrick-lindemann/pi-usage/releases/tag/v0.1.0
