@@ -8,7 +8,17 @@ import {
   type ModelRouteRequest,
   parseFrontmatter,
 } from "@earendil-works/pi-coding-agent";
-import { AUTO, type Config, EFFORTS, formatTarget, loadConfig, selectPreset, TIER_PROVIDER } from "./config.ts";
+import {
+  AUTO,
+  type Config,
+  EFFORTS,
+  findGaps,
+  findTarget,
+  formatTarget,
+  loadConfig,
+  selectPreset,
+  TIER_PROVIDER,
+} from "./config.ts";
 
 const PRESET_ENTRY = "subagent-tiers-preset";
 const PROMPT_SECTION = "subagent-tiers";
@@ -18,9 +28,10 @@ type Agent = { tier?: string; model?: string; enabled: boolean; path: string };
 type Owner = { presetInEffect: () => ReturnType<typeof selectPreset> };
 
 /**
- * Returns the model and effort for one request to `tier/<tier>` from the preset in effect. Tool
- * follow-ups and retries stay on the model that answered last, so that prompt caches and thinking
- * signatures stay valid.
+ * Returns the model and effort for one request to `tier/<tier>` from the preset in effect, its
+ * parents or the default preset. When none sets the tier, or no preset applies, the request runs on
+ * the orchestrator's model and the user gets a warning. Tool follow-ups and retries stay on the
+ * model that answered last, so that prompt caches and thinking signatures stay valid.
  */
 export async function routeTier(
   config: Config,
@@ -35,15 +46,17 @@ export async function routeTier(
   }
   const provider = ctx.model?.provider;
   const selected = selectPreset(config, applied, provider);
-  if (!selected) {
-    throw new Error(
-      `No tier preset for orchestrator provider "${provider}". ` +
-        `Apply one with /tiers, or set providerPresets.${provider} or providerPresets.default in subagent-tiers.json.`,
-    );
-  }
-  const target = selected.preset.get(tier);
+  const target = selected && findTarget(config, selected.id, tier);
   if (!target) {
-    throw new Error(`Preset "${selected.id}" has no model for tier "${tier}".`);
+    const orchestrator = ctx.model;
+    const reason = selected
+      ? `preset ${selected.id}, its parents and the default preset have no model for tier "${tier}"`
+      : `no preset applies to provider "${provider}"`;
+    if (!orchestrator || orchestrator.api === "virtual" || orchestrator.provider === TIER_PROVIDER) {
+      throw new Error(`pi-subagent-tiers: ${reason}, and the orchestrator's model cannot stand in.`);
+    }
+    ctx.ui.notify(`pi-subagent-tiers: ${reason}, so the subagent uses the orchestrator's model`, "warning");
+    return { model: orchestrator, thinkingLevel: request.thinkingLevel };
   }
   let model = ctx.modelRegistry.find(target.provider, target.id);
   if (!model) {
@@ -54,7 +67,7 @@ export async function routeTier(
   }
   if (!model) {
     throw new Error(
-      `Preset "${selected.id}" names ${formatTarget(target)} for tier "${tier}", which is not in the model catalog.`,
+      `Preset "${selected?.id}" names ${formatTarget(target)} for tier "${tier}", which is not in the model catalog.`,
     );
   }
   return { model, thinkingLevel: target.effort ?? request.thinkingLevel };
@@ -193,8 +206,8 @@ export function registerExtension(pi: ExtensionAPI): void {
         return;
       }
       const lines = config.tiers.map((tier) => {
-        const target = selected.preset.get(tier);
-        return `  ${tier}: ${target ? formatTarget(target) : "not set"}`;
+        const target = findTarget(config, selected.id, tier);
+        return `  ${tier}: ${target ? formatTarget(target) : "orchestrator's model (no preset sets this tier)"}`;
       });
       const source = applied === undefined ? `default for ${provider}` : "applied";
       ctx.ui.notify([`Preset ${selected.id} (${source})`, ...lines].join("\n"), "info");
@@ -224,6 +237,9 @@ export function registerExtension(pi: ExtensionAPI): void {
     }
     for (const problem of problems) {
       ctx.ui.notify(`pi-subagent-tiers: ${problem}`, "error");
+    }
+    for (const gap of findGaps(config)) {
+      ctx.ui.notify(`pi-subagent-tiers: ${gap}`, "warning");
     }
     // Providers can still be discovering their models at startup, so the check waits for a refresh.
     // The session can end before the refresh does, and its context then throws: nothing is reported.
@@ -255,7 +271,7 @@ export function registerExtension(pi: ExtensionAPI): void {
       return;
     }
     const tiers = config.tiers.flatMap((tier) => {
-      const target = selected.preset.get(tier);
+      const target = findTarget(config, selected.id, tier);
       return target ? [`${tier} (${formatTarget(target)})`] : [];
     });
     const fallback = config.defaultTier

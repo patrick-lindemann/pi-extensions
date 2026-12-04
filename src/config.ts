@@ -32,7 +32,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * and may name another preset in `extends` to copy its tiers first. `providerPresets` maps an
  * orchestrator provider, or `default`, to a preset ID.
  * A missing file yields the default tier names and no presets. Invalid entries are skipped and
- * reported in `errors`, and a preset that sets no model for a tier is reported in `errors` too.
+ * reported in `errors`. Tiers without a model are reported by `findGaps`.
  */
 export function loadConfig(): { config: Config; errors: string[] } {
   const path = join(getAgentDir(), "subagent-tiers.json");
@@ -149,12 +149,6 @@ export function loadConfig(): { config: Config; errors: string[] } {
   for (const id of Object.keys(rawPresets)) {
     resolve(id);
   }
-  for (const [id, preset] of config.presets) {
-    const missing = config.tiers.filter((tier) => !preset.has(tier));
-    if (missing.length > 0) {
-      errors.push(`preset ${id} sets no model for ${missing.join(", ")}`);
-    }
-  }
 
   if (data.providerPresets !== undefined && !isObject(data.providerPresets)) {
     errors.push(`"providerPresets" must be an object`);
@@ -208,6 +202,32 @@ export function selectPreset(
     config.providerPresets.get(DEFAULT_PROVIDER);
   const preset = id === undefined ? undefined : config.presets.get(id);
   return id === undefined || preset === undefined ? undefined : { id, preset };
+}
+
+/**
+ * Returns the target of `tier` in the preset `presetId`, including tiers it inherits through
+ * `extends`, else the target in the preset that `providerPresets.default` names. Returns
+ * undefined when neither sets the tier: the subagent then runs on the orchestrator's model.
+ */
+export function findTarget(config: Config, presetId: string, tier: string): Target | undefined {
+  const fallback = config.providerPresets.get(DEFAULT_PROVIDER);
+  return (
+    config.presets.get(presetId)?.get(tier) ??
+    (fallback === undefined ? undefined : config.presets.get(fallback)?.get(tier))
+  );
+}
+
+/** Lists each preset with the tiers that `findTarget` finds no model for. */
+export function findGaps(config: Config): string[] {
+  return [...config.presets.keys()].flatMap((id) => {
+    const missing = config.tiers.filter((tier) => findTarget(config, id, tier) === undefined);
+    return missing.length === 0
+      ? []
+      : [
+          `preset ${id} has no model for ${missing.join(", ")} in itself, its parents or the default preset, ` +
+            `so these tiers run on the orchestrator's model`,
+        ];
+  });
 }
 
 /** Returns `<provider>/<id>`, followed by ` · <effort>` when the target sets one. */

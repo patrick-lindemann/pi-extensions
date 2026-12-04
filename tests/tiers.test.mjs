@@ -138,9 +138,6 @@ test("loadConfig reports each invalid entry once", (t) => {
     `skipped preset "auto": the ID must be a name other than "auto"`,
     `skipped preset "child": its parent "auto" is invalid`,
     `skipped presets.effort.cheap: "effort" must be one of off, minimal, low, medium, high, xhigh, max`,
-    "preset ok sets no model for deep",
-    "preset stringy sets no model for cheap, deep",
-    "preset effort sets no model for cheap, deep",
     `skipped providerPresets.x: "orphan" is not a valid preset`,
   ]);
 });
@@ -217,11 +214,58 @@ test("routeTier refreshes a provider whose model is not listed yet, and explains
 
   const missing = makeContext("claude-code", () => undefined);
   await assert.rejects(routeTier(config, undefined, "fast", USER_REQUEST, missing), /not in the model catalog/);
+});
+
+test("routeTier falls back to the default preset, then to the orchestrator's model with a warning", async (t) => {
+  makeAgentDir(t, {
+    tiers: ["fast", "strong", "rare"],
+    presets: {
+      base: { fast: { provider: "a", model: "base-fast" } },
+      child: { extends: "base" },
+      fallback: { fast: { provider: "a", model: "default-fast" }, strong: { provider: "a", model: "default-strong" } },
+    },
+    providerPresets: { default: "fallback" },
+  });
+  const { config } = loadConfig();
+  const notify = mock.fn();
+  const ctx = { ...makeContext("claude-code"), ui: { notify } };
+  const route = (tier) => routeTier(config, "child", tier, USER_REQUEST, ctx);
+
+  assert.equal((await route("fast")).model.id, "base-fast");
+  assert.equal((await route("strong")).model.id, "default-strong");
+  assert.equal(notify.mock.callCount(), 0);
+
+  assert.deepEqual(await route("rare"), { model: ctx.model, thinkingLevel: "medium" });
+  assert.match(notify.mock.calls[0].arguments[0], /preset child, its parents and the default preset have no model/);
+
+  const virtual = { ...ctx, model: { provider: "tier", id: "fast", api: "virtual" } };
+  await assert.rejects(routeTier(config, "child", "rare", USER_REQUEST, virtual), /cannot stand in/);
 
   makeAgentDir(t, { presets: { p: { fast: { provider: "a", model: "b" } } } });
   const unmapped = loadConfig().config;
-  await assert.rejects(routeTier(unmapped, undefined, "fast", USER_REQUEST, makeContext("x")), /providerPresets\.x/);
-  await assert.rejects(routeTier(unmapped, "p", "strong", USER_REQUEST, makeContext("x")), /no model for tier/);
+  const noPreset = await routeTier(unmapped, undefined, "fast", USER_REQUEST, ctx);
+  assert.equal(noPreset.model, ctx.model);
+  assert.match(notify.mock.calls.at(-1).arguments[0], /no preset applies to provider "claude-code"/);
+});
+
+test("session_start warns about tiers that no preset sets, also through extends and default", (t) => {
+  const ext = startExtension(t, {
+    tiers: ["fast", "strong", "rare"],
+    presets: {
+      base: { fast: { provider: "a", model: "b" } },
+      child: { extends: "base", rare: { provider: "a", model: "c" } },
+      fallback: { strong: { provider: "a", model: "d" } },
+    },
+    providerPresets: { default: "fallback" },
+  });
+  ext.handlers.get("session_start")({}, ext.ctx);
+  const warnings = ext.notify.mock.calls
+    .filter((call) => call.arguments[1] === "warning")
+    .map((call) => call.arguments[0]);
+  assert.deepEqual(warnings, [
+    "pi-subagent-tiers: preset base has no model for rare in itself, its parents or the default preset, so these tiers run on the orchestrator's model",
+    "pi-subagent-tiers: preset fallback has no model for fast, rare in itself, its parents or the default preset, so these tiers run on the orchestrator's model",
+  ]);
 });
 
 test("the Agent hook sets the agent file's tier, then the default tier", async (t) => {
