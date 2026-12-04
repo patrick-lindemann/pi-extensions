@@ -1,12 +1,12 @@
 {
-  "name": "@patrick-lindemann/pi-usage-footer",
-  "version": "0.2.1",
-  "description": "Subscription usage (5-hour, weekly, monthly windows) in the pi footer for Codex, Claude Code, OpenCode, GLM Coding Plan, Kimi Code and GitHub Copilot",
+  "name": "@patrick-lindemann/pi-usage",
+  "version": "0.3.0",
+  "description": "Subscription usage and balances in pi's status line and a /usage panel for Codex, Claude, Antigravity, Grok, OpenCode, GLM, Kimi, MiniMax, Copilot, DeepSeek, OpenRouter, Moonshot and xAI",
   "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/patrick-lindemann/pi-usage-footer.git"
+    "url": "git+https://github.com/patrick-lindemann/pi-usage.git"
   },
   "files": [
     "src",
