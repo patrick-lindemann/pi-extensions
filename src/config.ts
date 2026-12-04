@@ -2,10 +2,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
+export const TIER_PROVIDER = "tier";
 export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-export const DEFAULT_TIERS = ["fast", "balanced", "strong"];
-export const DEFAULT_PROVIDER = "default";
 export const AUTO = "auto";
+
+const DEFAULT_TIERS = ["fast", "balanced", "strong"];
+const DEFAULT_PROVIDER = "default";
+const NAME = /^[a-z0-9][a-z0-9._-]*$/i;
 
 export type Effort = (typeof EFFORTS)[number];
 export type Target = { provider: string; id: string; effort?: Effort };
@@ -17,25 +20,22 @@ export type Config = {
   providerPresets: Map<string, string>;
 };
 
-const NAME = /^[a-z0-9][a-z0-9._-]*$/i;
-
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
- * Reads the tier config from a JSON file.
+ * Reads `subagent-tiers.json` from Pi's agent directory.
  *
  * The file holds `tiers` (optional list of tier names), `defaultTier` (optional), `presets` and
  * `providerPresets`. A preset maps each tier to `{ "model": "<provider>/<id>", "effort"?: "<level>" }`
  * and may name another preset in `extends` to copy its tiers first. `providerPresets` maps an
  * orchestrator provider, or `default`, to a preset ID.
  * A missing file yields the default tier names and no presets. Invalid entries are skipped and
- * reported in `errors`.
- *
- * @param path Path to the JSON file. Defaults to `subagent-tiers.json` in Pi's agent directory.
+ * reported in `errors`, and a preset that sets no model for a tier is reported in `errors` too.
  */
-export function loadConfig(path = join(getAgentDir(), "subagent-tiers.json")): { config: Config; errors: string[] } {
+export function loadConfig(): { config: Config; errors: string[] } {
+  const path = join(getAgentDir(), "subagent-tiers.json");
   const config: Config = { tiers: DEFAULT_TIERS, presets: new Map(), providerPresets: new Map() };
   const errors: string[] = [];
   let raw: string;
@@ -81,18 +81,78 @@ export function loadConfig(path = join(getAgentDir(), "subagent-tiers.json")): {
     }
   }
 
-  const rawPresets = isObject(data.presets) ? data.presets : {};
   if (data.presets !== undefined && !isObject(data.presets)) {
     errors.push(`"presets" must be an object`);
   }
-  for (const id of Object.keys(rawPresets)) {
-    if (!NAME.test(id) || id === AUTO) {
-      errors.push(`skipped preset ${JSON.stringify(id)}: the ID must be a name other than "${AUTO}"`);
-      continue;
+  const rawPresets = isObject(data.presets) ? data.presets : {};
+  const invalid = new Set<string>();
+  const resolving = new Set<string>();
+  const cyclic = new Set<string>();
+
+  // Each preset is resolved once, parents first, so that each error is reported once.
+  const resolve = (id: string): Preset | undefined => {
+    if (config.presets.has(id) || invalid.has(id)) {
+      return config.presets.get(id);
     }
-    const preset = resolvePreset(id, rawPresets, config.tiers, errors, []);
-    if (preset) {
-      config.presets.set(id, preset);
+    const skip = (reason: string) => {
+      errors.push(`skipped preset ${JSON.stringify(id)}: ${reason}`);
+      invalid.add(id);
+      return undefined;
+    };
+    const raw = rawPresets[id];
+    if (!NAME.test(id) || id === AUTO) {
+      return skip(`the ID must be a name other than "${AUTO}"`);
+    }
+    if (!isObject(raw)) {
+      return skip("its value must be an object");
+    }
+    let preset: Preset = new Map();
+    if (raw.extends !== undefined) {
+      const parent = raw.extends;
+      if (typeof parent !== "string" || !Object.hasOwn(rawPresets, parent)) {
+        return skip(`"extends" names no preset`);
+      }
+      if (parent === id || resolving.has(parent)) {
+        const chain = [...resolving];
+        for (const member of [...chain.slice(chain.indexOf(parent)), id]) {
+          cyclic.add(member);
+        }
+        return skip(`"extends" forms a cycle`);
+      }
+      resolving.add(id);
+      const base = resolve(parent);
+      resolving.delete(id);
+      if (!base) {
+        return skip(cyclic.has(id) ? `"extends" forms a cycle` : `its parent ${JSON.stringify(parent)} is invalid`);
+      }
+      preset = new Map(base);
+    }
+    for (const [tier, entry] of Object.entries(raw)) {
+      if (tier === "extends") {
+        continue;
+      }
+      const where = `presets.${id}.${tier}`;
+      if (!config.tiers.includes(tier)) {
+        errors.push(`skipped ${where}: ${JSON.stringify(tier)} is not one of the tiers`);
+        continue;
+      }
+      const target = parseTarget(entry);
+      if (typeof target === "string") {
+        errors.push(`skipped ${where}: ${target}`);
+        continue;
+      }
+      preset.set(tier, target);
+    }
+    config.presets.set(id, preset);
+    return preset;
+  };
+  for (const id of Object.keys(rawPresets)) {
+    resolve(id);
+  }
+  for (const [id, preset] of config.presets) {
+    const missing = config.tiers.filter((tier) => !preset.has(tier));
+    if (missing.length > 0) {
+      errors.push(`preset ${id} sets no model for ${missing.join(", ")}`);
     }
   }
 
@@ -109,57 +169,6 @@ export function loadConfig(path = join(getAgentDir(), "subagent-tiers.json")): {
   return { config, errors };
 }
 
-function resolvePreset(
-  id: string,
-  rawPresets: Record<string, unknown>,
-  tiers: string[],
-  errors: string[],
-  chain: string[],
-): Preset | undefined {
-  const raw = rawPresets[id];
-  if (!isObject(raw)) {
-    errors.push(`skipped preset ${JSON.stringify(id)}: its value must be an object`);
-    return undefined;
-  }
-  // Errors of a parent preset are reported when the parent itself loads, not again for each child.
-  const report = chain.length === 0 ? errors : [];
-  let preset: Preset = new Map();
-  if (raw.extends !== undefined) {
-    const parent = raw.extends;
-    if (typeof parent !== "string" || !(parent in rawPresets)) {
-      report.push(`skipped preset ${JSON.stringify(id)}: "extends" names no preset`);
-      return undefined;
-    }
-    if (parent === id || chain.includes(parent)) {
-      report.push(`skipped preset ${JSON.stringify(id)}: "extends" forms a cycle`);
-      return undefined;
-    }
-    const base = resolvePreset(parent, rawPresets, tiers, [], [...chain, id]);
-    if (!base) {
-      report.push(`skipped preset ${JSON.stringify(id)}: its parent ${JSON.stringify(parent)} is invalid`);
-      return undefined;
-    }
-    preset = new Map(base);
-  }
-  for (const [tier, entry] of Object.entries(raw)) {
-    if (tier === "extends") {
-      continue;
-    }
-    const where = `presets.${id}.${tier}`;
-    if (!tiers.includes(tier)) {
-      report.push(`skipped ${where}: ${JSON.stringify(tier)} is not one of the tiers`);
-      continue;
-    }
-    const target = parseTarget(entry);
-    if (typeof target === "string") {
-      report.push(`skipped ${where}: ${target}`);
-      continue;
-    }
-    preset.set(tier, target);
-  }
-  return preset;
-}
-
 function parseTarget(entry: unknown): Target | string {
   if (!isObject(entry)) {
     return `the value must be an object with "model" and an optional "effort"`;
@@ -170,6 +179,9 @@ function parseTarget(entry: unknown): Target | string {
     return `"model" must be "<provider>/<model id>"`;
   }
   const target: Target = { provider: model.slice(0, slash), id: model.slice(slash + 1) };
+  if (target.provider === TIER_PROVIDER) {
+    return `"model" must name a real model, not a tier`;
+  }
   if (entry.effort !== undefined) {
     if (!EFFORTS.includes(entry.effort as Effort)) {
       return `"effort" must be one of ${EFFORTS.join(", ")}`;
@@ -180,15 +192,25 @@ function parseTarget(entry: unknown): Target | string {
 }
 
 /**
- * Returns the ID of the preset in effect: the one applied in the session, else the preset mapped to
- * the orchestrator's provider, else the `default` mapping. Returns undefined when none applies.
+ * Returns the preset in effect: the one applied in the session, else the preset mapped to the
+ * orchestrator's provider, else the `default` mapping. Returns undefined when none applies.
+ *
+ * @param applied A preset ID that exists in `config.presets`, or undefined.
  */
-export function selectPreset(config: Config, applied: string | undefined, provider: string | undefined) {
-  if (applied !== undefined && config.presets.has(applied)) {
-    return applied;
-  }
-  return (
+export function selectPreset(
+  config: Config,
+  applied: string | undefined,
+  provider: string | undefined,
+): { id: string; preset: Preset } | undefined {
+  const id =
+    applied ??
     (provider === undefined ? undefined : config.providerPresets.get(provider)) ??
-    config.providerPresets.get(DEFAULT_PROVIDER)
-  );
+    config.providerPresets.get(DEFAULT_PROVIDER);
+  const preset = id === undefined ? undefined : config.presets.get(id);
+  return id === undefined || preset === undefined ? undefined : { id, preset };
+}
+
+/** Returns `<provider>/<id>`, followed by ` · <effort>` when the target sets one. */
+export function formatTarget(target: Target): string {
+  return `${target.provider}/${target.id}${target.effort ? ` · ${target.effort}` : ""}`;
 }
