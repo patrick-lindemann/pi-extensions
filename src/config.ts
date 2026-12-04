@@ -28,7 +28,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * Reads `subagent-tiers.json` from Pi's agent directory.
  *
  * The file holds `tiers` (optional list of tier names), `defaultTier` (optional), `presets` and
- * `providerPresets`. A preset maps each tier to `{ "model": "<provider>/<id>", "effort"?: "<level>" }`
+ * `providerPresets`. A preset maps each tier to `{ "provider": "<provider>", "model": "<model id>", "effort"?: "<level>" }`
  * and may name another preset in `extends` to copy its tiers first. `providerPresets` maps an
  * orchestrator provider, or `default`, to a preset ID.
  * A missing file yields the default tier names and no presets. Invalid entries are skipped and
@@ -171,17 +171,17 @@ export function loadConfig(): { config: Config; errors: string[] } {
 
 function parseTarget(entry: unknown): Target | string {
   if (!isObject(entry)) {
-    return `the value must be an object with "model" and an optional "effort"`;
+    return `the value must be an object with "provider", "model" and an optional "effort"`;
   }
-  const model = typeof entry.model === "string" ? entry.model : "";
-  const slash = model.indexOf("/");
-  if (slash <= 0 || slash === model.length - 1) {
-    return `"model" must be "<provider>/<model id>"`;
+  const provider = typeof entry.provider === "string" ? entry.provider.trim() : "";
+  const id = typeof entry.model === "string" ? entry.model.trim() : "";
+  if (provider === "" || id === "") {
+    return `"provider" and "model" must be non-empty strings, for example "provider": "opencode-go", "model": "glm-5.4"`;
   }
-  const target: Target = { provider: model.slice(0, slash), id: model.slice(slash + 1) };
-  if (target.provider === TIER_PROVIDER) {
-    return `"model" must name a real model, not a tier`;
+  if (provider === TIER_PROVIDER) {
+    return `"provider" must name a real provider, not "${TIER_PROVIDER}"`;
   }
+  const target: Target = { provider, id };
   if (entry.effort !== undefined) {
     if (!EFFORTS.includes(entry.effort as Effort)) {
       return `"effort" must be one of ${EFFORTS.join(", ")}`;
