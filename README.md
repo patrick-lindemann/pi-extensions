@@ -1,6 +1,6 @@
 # pi-subagent-tiers
 
-Model tiers for [pi-subagents](https://github.com/tintinweb/pi-subagents). A subagent asks for a tier such as `fast`, `balanced` or `strong`. The extension picks the model and effort for that tier from the provider of the orchestrator, the model you chat with.
+Model tiers for [pi-subagents](https://github.com/tintinweb/pi-subagents). A subagent asks for a tier such as `fast`, `balanced` or `strong`. A preset sets the model and effort of each tier. The `/tiers` command applies a preset to the session, and each orchestrator provider has a default preset.
 
 Each tier is a Pi virtual model named `tier/<name>`. Pi sends each request of the subagent to the model that the tier names. The transcript, cost and context limits use that model.
 
@@ -12,28 +12,46 @@ Create `~/.pi/agent/subagent-tiers.json`:
 {
   "tiers": ["fast", "balanced", "strong"],
   "defaultTier": "balanced",
-  "providers": {
-    "claude-code": {
+  "presets": {
+    "claude": {
       "fast": { "model": "claude-code/claude-haiku-5-5", "effort": "low" },
-      "balanced": { "model": "opencode-go/glm-5.4", "effort": "high" },
+      "balanced": { "model": "claude-code/claude-sonnet-5-5" },
       "strong": { "model": "claude-code/claude-opus-5-5", "effort": "high" }
     },
-    "default": {
+    "claude-glm": {
+      "extends": "claude",
+      "balanced": { "model": "opencode-go/glm-5.4", "effort": "high" }
+    },
+    "glm": {
       "fast": { "model": "opencode-go/glm-5.3-flash", "effort": "low" },
       "balanced": { "model": "opencode-go/glm-5.3" },
       "strong": { "model": "opencode-go/glm-5.4", "effort": "high" }
     }
+  },
+  "providerPresets": {
+    "claude-code": "claude",
+    "default": "glm"
   }
 }
 ```
 
 - `tiers` lists the tier names. It is optional and defaults to `fast`, `balanced` and `strong`.
 - `defaultTier` is the tier for an `Agent` call that names no model and no tier. Without it, such a subagent runs on the orchestrator's model.
-- `providers` has one table for each orchestrator provider. The `default` table applies when the orchestrator's provider has no table or its table leaves out the tier.
-- `model` is `<provider>/<model id>`. It can name any provider, so an Opus orchestrator can send `balanced` to GLM.
+- `presets` maps a unique preset ID to a model for each tier. A preset can name any provider for each tier, so an Opus orchestrator can send `balanced` to GLM.
+- `extends` copies the tiers of another preset first.
+- `model` is `<provider>/<model id>`.
 - `effort` is `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. It is optional. Without it, the subagent uses the thinking level it was started with, else Pi's default. Pi moves an effort that a model does not offer to the nearest level it offers.
+- `providerPresets` maps an orchestrator provider to its default preset. The key `default` applies to providers that are not in the list.
 
-Run `/reload` after you change the file. Pi shows an error at session start for an invalid entry and for a model that is not in the catalog.
+Run `/reload` after you change the file. Pi shows an error at session start for an invalid entry, and a warning for a preset without a model for a tier and for a model that is not in the catalog.
+
+## Apply a preset
+
+- `/tiers <preset>` applies a preset to the current session. It stays when you change the model with `/model`.
+- `/tiers auto` goes back to the default preset of the orchestrator's provider.
+- `/tiers` shows the preset in effect and the model and effort of each tier.
+
+The session file stores the applied preset, so it stays after `/reload`, when you resume the session and in a fork.
 
 ## Choose a tier
 
@@ -57,7 +75,7 @@ A `model:` line in an agent file has priority over the call in pi-subagents, so 
 
 - The agent file's `tier:` and `defaultTier` apply to calls of the `Agent` tool only. A workflow `agent()` call without a model runs on the orchestrator's model, also when it names an agent type.
 - The extension reads `tier:` from the agent folders `~/.pi/agent/agents/`, `.agents/agents/` and `.pi/agents/`. It does not read agents from Pi packages.
-- Each subagent request uses the provider of the orchestrator's current model. If you change the model while subagents run, their next new turn uses the new table. Tool follow-ups and retries stay on the model that answered last.
+- A subagent picks its model when a new turn starts. If you apply a preset or change the model while subagents run, their next turn uses the new preset. Tool follow-ups and retries stay on the model that answered last.
 
 ## Install
 
