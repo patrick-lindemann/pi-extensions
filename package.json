@@ -1,0 +1,46 @@
+{
+  "name": "@patrick-lindemann/pi-footer",
+  "version": "0.1.0",
+  "description": "Configurable pi footer: place each part of pi's footer and each extension status entry in lines and columns",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/patrick-lindemann/pi-footer.git"
+  },
+  "files": [
+    "src",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "check": "tsc && biome check",
+    "format": "biome check --write",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-tui": "1.8.0",
+    "@types/color-name": "^2.0.0",
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "color-name": "^2.1.1"
+  }
+}
