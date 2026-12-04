@@ -10,18 +10,18 @@ const CONFIG = {
   defaultTier: "balanced",
   presets: {
     claude: {
-      fast: { model: "claude-code/claude-haiku-5-5", effort: "low" },
-      balanced: { model: "claude-code/claude-sonnet-5-5" },
-      strong: { model: "claude-code/claude-opus-5-5", effort: "high" },
+      fast: { provider: "claude-code", model: "claude-haiku-5-5", effort: "low" },
+      balanced: { provider: "claude-code", model: "claude-sonnet-5-5" },
+      strong: { provider: "claude-code", model: "claude-opus-5-5", effort: "high" },
     },
     "claude-glm": {
       extends: "claude",
-      balanced: { model: "opencode-go/glm-5.4", effort: "high" },
+      balanced: { provider: "opencode-go", model: "glm-5.4", effort: "high" },
     },
     glm: {
-      fast: { model: "opencode-go/glm-5.3-flash" },
-      balanced: { model: "opencode-go/glm-5.3" },
-      strong: { model: "opencode-go/glm-5.4", effort: "xhigh" },
+      fast: { provider: "opencode-go", model: "glm-5.3-flash" },
+      balanced: { provider: "opencode-go", model: "glm-5.3" },
+      strong: { provider: "openrouter", model: "z-ai/glm-5.4", effort: "xhigh" },
     },
   },
   providerPresets: { "claude-code": "claude", default: "glm" },
@@ -83,6 +83,11 @@ test("loadConfig reads presets, resolves extends and maps providers", (t) => {
   assert.deepEqual(claudeGlm.get("fast"), { provider: "claude-code", id: "claude-haiku-5-5", effort: "low" });
   assert.deepEqual(claudeGlm.get("balanced"), { provider: "opencode-go", id: "glm-5.4", effort: "high" });
   assert.equal(config.presets.get("claude").get("balanced").id, "claude-sonnet-5-5");
+  assert.deepEqual(config.presets.get("glm").get("strong"), {
+    provider: "openrouter",
+    id: "z-ai/glm-5.4",
+    effort: "xhigh",
+  });
   assert.deepEqual(
     [...config.providerPresets],
     [
@@ -98,17 +103,17 @@ test("loadConfig reports each invalid entry once", (t) => {
     defaultTier: "strong",
     providers: {},
     presets: {
-      ok: { cheap: { model: "a/b" }, deep: { model: "no-slash" }, strong: { model: "a/b" } },
-      stringy: { cheap: "a/b", deep: { model: "tier/cheap" } },
+      ok: { cheap: { provider: "a", model: "b" }, deep: { model: "b" }, strong: { provider: "a", model: "b" } },
+      stringy: { cheap: "a/b", deep: { provider: "tier", model: "cheap" } },
       orphan: { extends: "missing" },
       proto: { extends: "__proto__" },
       loopA: { extends: "loopB" },
       loopB: { extends: "loopA" },
       self: { extends: "self" },
       tail: { extends: "loopA" },
-      auto: { cheap: { model: "a/b" } },
+      auto: { cheap: { provider: "a", model: "b" } },
       child: { extends: "auto" },
-      effort: { cheap: { model: "a/b", effort: "huge" } },
+      effort: { cheap: { provider: "a", model: "b", effort: "huge" } },
     },
     providerPresets: { x: "orphan" },
   });
@@ -120,10 +125,10 @@ test("loadConfig reports each invalid entry once", (t) => {
   assert.deepEqual(errors, [
     `"providers" is no longer read: move its tables to "presets" and map providers in "providerPresets"`,
     `"defaultTier" "strong" is not one of the tiers`,
-    `skipped presets.ok.deep: "model" must be "<provider>/<model id>"`,
+    `skipped presets.ok.deep: "provider" and "model" must be non-empty strings, for example "provider": "opencode-go", "model": "glm-5.4"`,
     `skipped presets.ok.strong: "strong" is not one of the tiers`,
-    `skipped presets.stringy.cheap: the value must be an object with "model" and an optional "effort"`,
-    `skipped presets.stringy.deep: "model" must name a real model, not a tier`,
+    `skipped presets.stringy.cheap: the value must be an object with "provider", "model" and an optional "effort"`,
+    `skipped presets.stringy.deep: "provider" must name a real provider, not "tier"`,
     `skipped preset "orphan": "extends" names no preset`,
     `skipped preset "proto": "extends" names no preset`,
     `skipped preset "loopB": "extends" forms a cycle`,
@@ -213,7 +218,7 @@ test("routeTier refreshes a provider whose model is not listed yet, and explains
   const missing = makeContext("claude-code", () => undefined);
   await assert.rejects(routeTier(config, undefined, "fast", USER_REQUEST, missing), /not in the model catalog/);
 
-  makeAgentDir(t, { presets: { p: { fast: { model: "a/b" } } } });
+  makeAgentDir(t, { presets: { p: { fast: { provider: "a", model: "b" } } } });
   const unmapped = loadConfig().config;
   await assert.rejects(routeTier(unmapped, undefined, "fast", USER_REQUEST, makeContext("x")), /providerPresets\.x/);
   await assert.rejects(routeTier(unmapped, "p", "strong", USER_REQUEST, makeContext("x")), /no model for tier/);
