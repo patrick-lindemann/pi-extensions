@@ -100,6 +100,34 @@ export function describePresets(config: Config, applied: string | undefined, pro
   return lines.join("\n");
 }
 
+/**
+ * Returns the system prompt note that tells the orchestrator which tiers exist and which model each
+ * tier uses now. Returns undefined when no preset applies.
+ */
+export function describeTiersForModel(
+  config: Config,
+  applied: string | undefined,
+  provider: string | undefined,
+): string | undefined {
+  const preset = config.presets.get(selectPreset(config, applied, provider) ?? "");
+  if (!preset) {
+    return undefined;
+  }
+  const tiers = config.tiers
+    .filter((tier) => preset.has(tier))
+    .map((tier) => {
+      const target = preset.get(tier);
+      return `${tier} (${target?.id}${target?.effort ? `, ${target.effort}` : ""})`;
+    });
+  const fallback = config.defaultTier
+    ? ` Without a model, a subagent uses its agent file's tier, else ${config.defaultTier}.`
+    : "";
+  return (
+    `Subagent model tiers: ${tiers.join(", ")}. ` +
+    `Pass model "tier/<name>" to Agent or workflow agent() to pick one by task difficulty.${fallback}`
+  );
+}
+
 function checkConfig(config: Config, ctx: ExtensionContext): string[] {
   const problems: string[] = [];
   for (const [id, preset] of config.presets) {
@@ -195,6 +223,15 @@ export function registerExtension(pi: ExtensionAPI, options: Options = {}): void
   });
 
   pi.on("session_tree", (_event, ctx) => restore(ctx));
+
+  pi.on("before_agent_start", (event, ctx) => {
+    const note = describeTiersForModel(config, applied, ctx.model?.provider);
+    if (note === undefined) {
+      delete event.systemPromptOptions.sections["subagent-tiers"];
+    } else {
+      event.systemPromptOptions.sections["subagent-tiers"] = note;
+    }
+  });
 
   pi.on("session_shutdown", () => {
     if (global[OWNER_KEY] === token) {

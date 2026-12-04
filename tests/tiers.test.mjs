@@ -268,6 +268,30 @@ test("/tiers applies a preset, stores it in the session and returns to auto", as
   ext.handlers.get("session_shutdown")();
 });
 
+test("before_agent_start adds a note with the tiers of the preset in effect", async () => {
+  const ext = startExtension(CONFIG);
+  const run = () => {
+    const event = { systemPromptOptions: { sections: { other: "x" } } };
+    ext.handlers.get("before_agent_start")(event, ext.ctx);
+    return event.systemPromptOptions.sections;
+  };
+  assert.equal(
+    run()["subagent-tiers"],
+    "Subagent model tiers: fast (claude-haiku-5-5, low), balanced (claude-sonnet-5-5), strong (claude-opus-5-5, high). " +
+      'Pass model "tier/<name>" to Agent or workflow agent() to pick one by task difficulty. ' +
+      "Without a model, a subagent uses its agent file's tier, else balanced.",
+  );
+  await ext.commands.get("tiers").handler("claude-glm", ext.ctx);
+  assert.match(run()["subagent-tiers"], /balanced \(glm-5\.4, high\)/);
+  ext.handlers.get("session_shutdown")();
+
+  const bare = startExtension({ presets: CONFIG.presets });
+  const event = { systemPromptOptions: { sections: { "subagent-tiers": "stale", other: "x" } } };
+  bare.handlers.get("before_agent_start")(event, bare.ctx);
+  assert.deepEqual(event.systemPromptOptions.sections, { other: "x" });
+  bare.handlers.get("session_shutdown")();
+});
+
 test("session_start restores the applied preset from the branch", async () => {
   const ext = startExtension(CONFIG);
   ext.entries.push({ type: "custom", customType: PRESET_ENTRY, data: { preset: "claude-glm" } });
