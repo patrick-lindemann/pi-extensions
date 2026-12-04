@@ -1,15 +1,21 @@
-import type { ExtensionAPI, ExtensionContext, ModelRouteRequest } from "@earendil-works/pi-coding-agent";
-import { loadAgentTiers } from "./agents.ts";
-import { AUTO, type Config, EFFORTS, loadConfig, selectPreset } from "./config.ts";
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import {
+  type ExtensionAPI,
+  type ExtensionContext,
+  getAgentDir,
+  isToolCallEventType,
+  type ModelRouteRequest,
+  parseFrontmatter,
+} from "@earendil-works/pi-coding-agent";
+import { AUTO, type Config, EFFORTS, formatTarget, loadConfig, selectPreset, TIER_PROVIDER } from "./config.ts";
 
-export const TIER_PROVIDER = "tier";
-export const PRESET_ENTRY = "subagent-tiers-preset";
-
+const PRESET_ENTRY = "subagent-tiers-preset";
+const PROMPT_SECTION = "subagent-tiers";
 const OWNER_KEY = Symbol.for("pi-subagent-tiers:owner");
 
-type Options = { configPath?: string; agentDir?: string };
-type AgentInput = { subagent_type?: unknown; model?: unknown };
-type PresetEntry = { preset?: string };
+type Agent = { tier?: string; model?: string; enabled: boolean; path: string };
+type Owner = { presetInEffect: () => ReturnType<typeof selectPreset> };
 
 /**
  * Returns the model and effort for one request to `tier/<tier>` from the preset in effect. Tool
@@ -28,16 +34,16 @@ export async function routeTier(
     return { model: sticky.model, thinkingLevel: sticky.thinkingLevel ?? request.thinkingLevel };
   }
   const provider = ctx.model?.provider;
-  const presetId = selectPreset(config, applied, provider);
-  if (presetId === undefined) {
+  const selected = selectPreset(config, applied, provider);
+  if (!selected) {
     throw new Error(
       `No tier preset for orchestrator provider "${provider}". ` +
         `Apply one with /tiers, or set providerPresets.${provider} or providerPresets.default in subagent-tiers.json.`,
     );
   }
-  const target = config.presets.get(presetId)?.get(tier);
+  const target = selected.preset.get(tier);
   if (!target) {
-    throw new Error(`Preset "${presetId}" has no model for tier "${tier}".`);
+    throw new Error(`Preset "${selected.id}" has no model for tier "${tier}".`);
   }
   let model = ctx.modelRegistry.find(target.provider, target.id);
   if (!model) {
@@ -48,25 +54,73 @@ export async function routeTier(
   }
   if (!model) {
     throw new Error(
-      `Preset "${presetId}" names ${target.provider}/${target.id} for tier "${tier}", which is not in the model catalog.`,
+      `Preset "${selected.id}" names ${formatTarget(target)} for tier "${tier}", which is not in the model catalog.`,
     );
   }
   return { model, thinkingLevel: target.effort ?? request.thinkingLevel };
 }
 
 /**
- * Sets `model` on an `Agent` tool call that names none: `tier/<tier>` from the agent file's `tier:`,
- * else `tier/<defaultTier>`. An agent file with `model:` is left alone, because pi-subagents
- * gives that pin priority over the call.
+ * Reads the agent files that pi-subagents loads from directories, with its naming rules: the
+ * frontmatter `name:`, else the file name, and no file whose name holds ":". A later folder
+ * overrides an earlier one. Agents from Pi packages are not read.
  */
-export function applyDefaultTier(input: AgentInput, config: Config, cwd: string, agentDir?: string): void {
-  if (input.model !== undefined) {
+function loadAgents(cwd: string): Map<string, Agent> {
+  const agents = new Map<string, Agent>();
+  for (const dir of [join(getAgentDir(), "agents"), join(cwd, ".agents", "agents"), join(cwd, ".pi", "agents")]) {
+    let files: string[];
+    try {
+      files = readdirSync(dir).filter((file) => file.endsWith(".md"));
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      const path = join(dir, file);
+      let frontmatter: Record<string, unknown>;
+      try {
+        const content = readFileSync(path, "utf8");
+        frontmatter = parseFrontmatter<Record<string, unknown>>(content.replace(/^\uFEFF/, "")).frontmatter;
+      } catch {
+        continue;
+      }
+      const declared = typeof frontmatter.name === "string" ? frontmatter.name.trim() : "";
+      const name = declared || basename(file, ".md");
+      if (name.includes(":")) {
+        continue;
+      }
+      agents.set(name, {
+        tier: typeof frontmatter.tier === "string" ? frontmatter.tier : undefined,
+        model: typeof frontmatter.model === "string" ? frontmatter.model : undefined,
+        enabled: frontmatter.enabled !== false,
+        path,
+      });
+    }
+  }
+  return agents;
+}
+
+/** Finds an enabled agent by exact name, else by a case-insensitive name that matches one agent only. */
+function findAgent(agents: Map<string, Agent>, type: string): Agent | undefined {
+  const matches = [...agents].filter(([name]) => name.toLowerCase() === type.toLowerCase());
+  const agent = agents.get(type) ?? (matches.length === 1 ? matches[0][1] : undefined);
+  return agent?.enabled ? agent : undefined;
+}
+
+/**
+ * Sets `model` on an `Agent` tool call that names none: `tier/<tier>` from the agent file's `tier:`,
+ * else `tier/<defaultTier>`. Leaves the call alone when no preset is in effect or when the agent
+ * file sets `model:`, which pi-subagents ranks above the call.
+ */
+function applyDefaultTier(
+  input: { subagent_type?: string; model?: string },
+  config: Config,
+  owner: Owner | undefined,
+  cwd: string,
+): void {
+  if (input.model?.trim() || owner?.presetInEffect() === undefined) {
     return;
   }
-  const agents = loadAgentTiers(cwd, agentDir);
-  const type = typeof input.subagent_type === "string" ? input.subagent_type : "";
-  const agent =
-    agents.get(type) ?? [...agents].find(([name]) => name.toLowerCase() === type.toLowerCase())?.[1] ?? undefined;
+  const agent = findAgent(loadAgents(cwd), input.subagent_type?.trim() ?? "");
   if (agent?.model !== undefined) {
     return;
   }
@@ -76,93 +130,30 @@ export function applyDefaultTier(input: AgentInput, config: Config, cwd: string,
   }
 }
 
-/** Returns the preset that the latest `/tiers` entry on the current branch applied, if any. */
-export function readAppliedPreset(ctx: ExtensionContext): string | undefined {
-  const entry = ctx.sessionManager
-    .getBranch()
-    .findLast((item) => item.type === "custom" && item.customType === PRESET_ENTRY);
-  return entry?.type === "custom" ? (entry.data as PresetEntry | undefined)?.preset : undefined;
-}
-
-/** Describes the preset in effect and the model and effort of each tier. */
-export function describePresets(config: Config, applied: string | undefined, provider: string | undefined): string {
-  const presetId = selectPreset(config, applied, provider);
-  if (presetId === undefined) {
-    return `No preset for provider "${provider}". Presets: ${[...config.presets.keys()].join(", ") || "none"}.`;
-  }
-  const source = presetId === applied ? "applied" : `default for ${provider}`;
-  const lines = [`Preset ${presetId} (${source})`];
-  for (const tier of config.tiers) {
-    const target = config.presets.get(presetId)?.get(tier);
-    const model = target ? `${target.provider}/${target.id}${target.effort ? ` · ${target.effort}` : ""}` : "not set";
-    lines.push(`  ${tier}: ${model}`);
-  }
-  return lines.join("\n");
-}
-
 /**
- * Returns the system prompt note that tells the orchestrator which tiers exist and which model each
- * tier uses now. Returns undefined when no preset applies.
+ * Registers the tiers as virtual models, the `/tiers` command and the hooks that give subagents a
+ * tier and tell the orchestrator about the tiers. Reads `subagent-tiers.json` from Pi's agent
+ * directory once, when the extension loads.
  */
-export function describeTiersForModel(
-  config: Config,
-  applied: string | undefined,
-  provider: string | undefined,
-): string | undefined {
-  const preset = config.presets.get(selectPreset(config, applied, provider) ?? "");
-  if (!preset) {
-    return undefined;
-  }
-  const tiers = config.tiers
-    .filter((tier) => preset.has(tier))
-    .map((tier) => {
-      const target = preset.get(tier);
-      return `${tier} (${target?.id}${target?.effort ? `, ${target.effort}` : ""})`;
-    });
-  const fallback = config.defaultTier
-    ? ` Without a model, a subagent uses its agent file's tier, else ${config.defaultTier}.`
-    : "";
-  return (
-    `Subagent model tiers: ${tiers.join(", ")}. ` +
-    `Pass model "tier/<name>" to Agent or workflow agent() to pick one by task difficulty.${fallback}`
-  );
-}
-
-function checkConfig(config: Config, ctx: ExtensionContext): string[] {
-  const problems: string[] = [];
-  for (const [id, preset] of config.presets) {
-    const missing = config.tiers.filter((tier) => !preset.has(tier));
-    if (missing.length > 0) {
-      problems.push(`preset ${id} sets no model for ${missing.join(", ")}`);
-    }
-    for (const [tier, target] of preset) {
-      if (!ctx.modelRegistry.find(target.provider, target.id)) {
-        problems.push(`presets.${id}.${tier}: ${target.provider}/${target.id} is not in the model catalog`);
-      }
-    }
-  }
-  return problems;
-}
-
-export function registerExtension(pi: ExtensionAPI, options: Options = {}): void {
-  const { config, errors } = loadConfig(options.configPath);
-  const global = globalThis as { [OWNER_KEY]?: object };
+export function registerExtension(pi: ExtensionAPI): void {
+  const { config, errors } = loadConfig();
+  const global = globalThis as { [OWNER_KEY]?: Owner };
 
   pi.on("tool_call", (event, ctx) => {
-    if (event.toolName === "Agent") {
-      applyDefaultTier(event.input as AgentInput, config, ctx.cwd, options.agentDir);
+    if (isToolCallEventType<"Agent", { subagent_type?: string; model?: string }>("Agent", event)) {
+      applyDefaultTier(event.input, config, global[OWNER_KEY], ctx.cwd);
     }
   });
 
   // Subagent sessions load this extension again in the same process and share the model runtime.
-  // Only the first instance registers the tiers and the command: its routing context reads the
-  // orchestrator's model, and its state holds the orchestrator's applied preset.
+  // Only the first instance, in the orchestrator's session, registers the tiers and the command,
+  // and holds the applied preset. The other instances read the preset through the shared owner.
   if (global[OWNER_KEY] !== undefined) {
     return;
   }
-  const token = {};
-  global[OWNER_KEY] = token;
   let applied: string | undefined;
+  let session: ExtensionContext | undefined;
+  global[OWNER_KEY] = { presetInEffect: () => selectPreset(config, applied, session?.model?.provider) };
 
   for (const tier of config.tiers) {
     pi.registerVirtualModel({
@@ -192,12 +183,29 @@ export function registerExtension(pi: ExtensionAPI, options: Options = {}): void
         applied = id === AUTO ? undefined : id;
         pi.appendEntry(PRESET_ENTRY, applied === undefined ? {} : { preset: applied });
       }
-      ctx.ui.notify(describePresets(config, applied, ctx.model?.provider), "info");
+      const provider = ctx.model?.provider;
+      const selected = selectPreset(config, applied, provider);
+      if (!selected) {
+        ctx.ui.notify(
+          `No preset for provider "${provider}". Presets: ${[...config.presets.keys()].join(", ")}`,
+          "info",
+        );
+        return;
+      }
+      const lines = config.tiers.map((tier) => {
+        const target = selected.preset.get(tier);
+        return `  ${tier}: ${target ? formatTarget(target) : "not set"}`;
+      });
+      const source = applied === undefined ? `default for ${provider}` : "applied";
+      ctx.ui.notify([`Preset ${selected.id} (${source})`, ...lines].join("\n"), "info");
     },
   });
 
   const restore = (ctx: ExtensionContext) => {
-    const stored = readAppliedPreset(ctx);
+    const entry = ctx.sessionManager
+      .getBranch()
+      .findLast((item) => item.type === "custom" && item.customType === PRESET_ENTRY);
+    const stored = entry?.type === "custom" ? (entry.data as { preset?: string } | undefined)?.preset : undefined;
     applied = stored !== undefined && config.presets.has(stored) ? stored : undefined;
     if (stored !== undefined && applied === undefined) {
       ctx.ui.notify(`pi-subagent-tiers: preset "${stored}" of this session no longer exists`, "warning");
@@ -205,18 +213,33 @@ export function registerExtension(pi: ExtensionAPI, options: Options = {}): void
   };
 
   pi.on("session_start", (_event, ctx) => {
+    session = ctx;
     restore(ctx);
-    for (const error of errors) {
-      ctx.ui.notify(`pi-subagent-tiers: ${error}`, "error");
+    const problems = [...errors];
+    for (const [name, agent] of loadAgents(ctx.cwd)) {
+      if (agent.tier !== undefined && !config.tiers.includes(agent.tier)) {
+        const fallback = config.defaultTier ? `, so it uses ${config.defaultTier}` : "";
+        problems.push(`agent ${name} (${agent.path}): tier "${agent.tier}" is not one of the tiers${fallback}`);
+      }
+    }
+    for (const problem of problems) {
+      ctx.ui.notify(`pi-subagent-tiers: ${problem}`, "error");
     }
     // Providers can still be discovering their models at startup, so the check waits for a refresh.
     // The session can end before the refresh does, and its context then throws: nothing is reported.
-    const providers = [...config.presets.values()].flatMap((preset) => [...preset.values()].map((t) => t.provider));
+    const targets = [...config.presets].flatMap(([id, preset]) =>
+      [...preset].map(([tier, target]) => ({ id, tier, target })),
+    );
     void (async () => {
       try {
-        await ctx.modelRegistry.refresh({ providers: [...new Set(providers)] });
-        for (const problem of checkConfig(config, ctx)) {
-          ctx.ui.notify(`pi-subagent-tiers: ${problem}`, "warning");
+        await ctx.modelRegistry.refresh({ providers: [...new Set(targets.map(({ target }) => target.provider))] });
+        for (const { id, tier, target } of targets) {
+          if (!ctx.modelRegistry.find(target.provider, target.id)) {
+            ctx.ui.notify(
+              `pi-subagent-tiers: presets.${id}.${tier}: ${formatTarget(target)} is not in the model catalog`,
+              "warning",
+            );
+          }
         }
       } catch {}
     })();
@@ -225,17 +248,29 @@ export function registerExtension(pi: ExtensionAPI, options: Options = {}): void
   pi.on("session_tree", (_event, ctx) => restore(ctx));
 
   pi.on("before_agent_start", (event, ctx) => {
-    const note = describeTiersForModel(config, applied, ctx.model?.provider);
-    if (note === undefined) {
-      delete event.systemPromptOptions.sections["subagent-tiers"];
-    } else {
-      event.systemPromptOptions.sections["subagent-tiers"] = note;
+    const sections = event.systemPromptOptions.sections;
+    const selected = selectPreset(config, applied, ctx.model?.provider);
+    if (!selected) {
+      delete sections[PROMPT_SECTION];
+      return;
     }
+    const tiers = config.tiers.flatMap((tier) => {
+      const target = selected.preset.get(tier);
+      return target ? [`${tier} (${formatTarget(target)})`] : [];
+    });
+    const fallback = config.defaultTier
+      ? ` Without a model, a subagent uses its agent file's tier, else ${config.defaultTier}.`
+      : "";
+    sections[PROMPT_SECTION] =
+      `Subagent model tiers: ${tiers.join(", ")}. ` +
+      `Pass model "tier/<name>" to Agent or workflow agent() to pick one by task difficulty.${fallback}`;
   });
 
   pi.on("session_shutdown", () => {
-    if (global[OWNER_KEY] === token) {
-      delete global[OWNER_KEY];
+    // A tier that a reload removes would otherwise stay registered with this instance's stale context.
+    for (const tier of config.tiers) {
+      pi.unregisterVirtualModel(TIER_PROVIDER, tier);
     }
+    delete global[OWNER_KEY];
   });
 }
