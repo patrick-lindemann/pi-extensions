@@ -1,0 +1,39 @@
+{
+  "name": "@patrick-lindemann/pi-subagent-tiers",
+  "version": "0.1.0",
+  "description": "Model tiers for Pi subagents: fast, balanced and strong, chosen per orchestrator provider",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/patrick-lindemann/pi-subagent-tiers.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "files": [
+    "src",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "check": "tsc && biome check",
+    "format": "biome check --write",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "^1.8.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2"
+  }
+}
