@@ -28,12 +28,10 @@ The extension wraps Pi's editor to rewrite the text before Pi reads it. It wraps
 
 ## Install
 
-Requires Pi 1.8 or later. The package is not on npm yet. Clone the repository and add its path to `extensions` in `~/.pi/agent/settings.json`:
+Requires Pi 1.8 or later.
 
-```json
-{
-  "extensions": ["/path/to/pi-aliases"]
-}
+```sh
+pi install npm:@patrick-lindemann/pi-aliases
 ```
 
 ## Develop
