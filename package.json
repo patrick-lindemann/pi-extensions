@@ -1,8 +1,13 @@
 {
   "name": "@patrick-lindemann/pi-footer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Configurable pi footer: place each part of pi's footer and each extension status entry in lines and columns",
   "license": "MIT",
+  "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
+  "homepage": "https://github.com/patrick-lindemann/pi-footer#readme",
+  "bugs": {
+    "url": "https://github.com/patrick-lindemann/pi-footer/issues"
+  },
   "type": "module",
   "repository": {
     "type": "git",
@@ -21,12 +26,19 @@
     "test": "node --test tests/*.test.mjs"
   },
   "keywords": [
-    "pi-package"
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "extension",
+    "footer",
+    "statusline",
+    "layout"
   ],
   "pi": {
     "extensions": [
       "./src/index.ts"
-    ]
+    ],
+    "image": "https://raw.githubusercontent.com/patrick-lindemann/pi-footer/main/docs/screenshot.png"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
