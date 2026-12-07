@@ -5,6 +5,8 @@ lay out pi's footer. Place each part of the footer and each extension's status
 entry in any column of any line, give it a format, color and separator, or leave
 it out.
 
+![Screenshot](docs/screenshot.png)
+
 Without a configuration, the footer looks exactly like pi's own footer.
 
 ## Install
