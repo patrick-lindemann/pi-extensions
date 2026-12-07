@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-07
+
+### Added
+
+- A screenshot in the README and on the pi.dev package page.
+
+### Changed
+
+- The npm package lists more keywords (`pi`, `pi-extension`, `usage`, `quota`, `rate-limits`, `subscription`, `balances`, `statusline`) and links to its repository, issues and author.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added
@@ -80,7 +90,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Migrates the legacy `chatgpt-limit.json` configuration and the old
   `quotaWindow`/`displayMode` keys automatically.
 
-[Unreleased]: https://github.com/patrick-lindemann/pi-usage/compare/v0.3.0...develop
+[Unreleased]: https://github.com/patrick-lindemann/pi-usage/compare/v0.3.1...develop
+[0.3.1]: https://github.com/patrick-lindemann/pi-usage/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/patrick-lindemann/pi-usage/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/patrick-lindemann/pi-usage/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/patrick-lindemann/pi-usage/compare/v0.1.0...v0.2.0

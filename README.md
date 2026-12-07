@@ -5,6 +5,8 @@ subscription usage in pi's status line — the 5-hour, weekly and monthly quota
 windows of coding-plan subscriptions, with reset countdowns and warning colors —
 and a `/usage` panel with every limit and balance a provider reports.
 
+![Screenshot](docs/screenshot.png)
+
 ## Supported providers
 
 | Provider | pi provider ids | Usage | Source |
