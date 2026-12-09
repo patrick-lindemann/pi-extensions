@@ -8,10 +8,9 @@ The interrupted turn stays in Pi's session tree and can still appear in the edit
 
 ## Install
 
-Requires Pi 1.6 or later. Disable `pi-abort-recall` first if it is installed; both extensions respond to the same abort.
+Requires Pi 1.6 or later.
 
 ```sh
-pi remove npm:pi-abort-recall
 pi install npm:@patrick-lindemann/pi-abort-edit
 ```
 
