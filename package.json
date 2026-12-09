@@ -1,0 +1,57 @@
+{
+  "name": "@patrick-lindemann/pi-plan",
+  "version": "0.1.0",
+  "description": "Minimal plan mode for pi: switch between plan and build modes with a shortcut or /mode",
+  "license": "MIT",
+  "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
+  "homepage": "https://github.com/patrick-lindemann/pi-plan#readme",
+  "bugs": {
+    "url": "https://github.com/patrick-lindemann/pi-plan/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/patrick-lindemann/pi-plan.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "files": [
+    "src",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "check": "tsc && biome check",
+    "format": "biome check --write",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "extension",
+    "plan",
+    "plan-mode",
+    "read-only"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "dependencies": {
+    "color-name": "^2.1.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-tui": "1.8.0",
+    "@types/color-name": "^2.0.0",
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2"
+  }
+}
