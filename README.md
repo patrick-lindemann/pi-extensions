@@ -13,10 +13,4 @@ Extensions for [Pi](https://pi.dev). Each one is a separate npm package.
 | [`pi-session-recap`](packages/session-recap) | Show a short recap of a Pi session when you come back to it. |
 | [`pi-usage`](packages/usage) | Subscription usage and balances in the status line and a `/usage` panel. |
 
-Install a package with `pi install npm:@patrick-lindemann/<package>`, for example:
-
-```sh
-pi install npm:@patrick-lindemann/pi-usage
-```
-
 To develop, see [CONTRIBUTING.md](CONTRIBUTING.md).
