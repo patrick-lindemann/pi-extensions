@@ -72,7 +72,7 @@ Create `~/.pi/agent/session-recap.json` (or `$PI_CODING_AGENT_DIR/session-recap.
     "includeSummary": true
   },
   "display": {
-    "header": "✦ recap",
+    "header": "recap",
     "headerColor": "accent",
     "bodyColor": "dim",
     "placement": "auto",
@@ -120,11 +120,11 @@ If the configured `model` is unavailable or fails, `pi-session-recap` falls back
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `header` | `"✦ recap"` | Label shown above the recap text. |
+| `header` | `"recap"` | Label shown above the recap text. |
 | `headerColor` | `"accent"` | Color for `header`. Accepts Pi theme colors or `#rgb` / `#rrggbb` hex. |
 | `bodyColor` | `"dim"` | Color for the recap body. Accepts Pi theme colors or `#rgb` / `#rrggbb` hex. |
 | `placement` | `"auto"` | Where to render the recap: `"auto"` (transcript in fullscreen, above editor otherwise), `"aboveEditor"`, `"belowEditor"`, or `"transcript"`. |
-| `showStatus` | `true` | Shows `✦ drafting recap…` in Pi's status line during manual (`/recap`) and idle recaps. |
+| `showStatus` | `true` | Shows `Drafting recap…` in the recap view during manual (`/recap`) and idle recaps. |
 
 ## Limits
 
