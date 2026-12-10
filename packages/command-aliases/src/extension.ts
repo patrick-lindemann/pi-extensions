@@ -79,7 +79,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
 
   pi.on("session_start", (_event, ctx) => {
     for (const error of errors) {
-      ctx.ui.notify(`pi-aliases: ${error}`, "error");
+      ctx.ui.notify(`pi-command-aliases: ${error}`, "error");
     }
     if (ctx.mode !== "tui" || aliases.size === 0) {
       return;

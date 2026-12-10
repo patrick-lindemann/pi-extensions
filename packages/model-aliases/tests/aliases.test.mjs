@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 import { loadConfig, selectPreset } from "../src/config.ts";
-import { registerExtension, routeTier } from "../src/extension.ts";
+import { registerExtension, routeAlias } from "../src/extension.ts";
 
 const CONFIG = {
-  defaultTier: "balanced",
+  defaultAlias: "balanced",
   presets: {
     claude: {
       fast: { provider: "claude-code", model: "claude-haiku-5-5", effort: "low" },
@@ -31,8 +31,8 @@ const USER_REQUEST = { reason: "user", thinkingLevel: "medium", messages: [] };
 
 /** Points Pi's agent directory at a new temporary folder that holds `config` and the agent files. */
 function makeAgentDir(t, config, agents = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "pi-subagent-tiers-"));
-  writeFileSync(join(dir, "subagent-tiers.json"), typeof config === "string" ? config : JSON.stringify(config));
+  const dir = mkdtempSync(join(tmpdir(), "pi-model-aliases-"));
+  writeFileSync(join(dir, "model-aliases.json"), typeof config === "string" ? config : JSON.stringify(config));
   mkdirSync(join(dir, "agents"));
   for (const [file, frontmatter] of Object.entries(agents)) {
     writeFileSync(join(dir, "agents", file), `---\n${frontmatter}\n---\nBody\n`);
@@ -78,7 +78,7 @@ test("loadConfig reads presets, resolves extends and maps providers", (t) => {
   makeAgentDir(t, CONFIG);
   const { config, errors } = loadConfig();
   assert.deepEqual(errors, []);
-  assert.deepEqual(config.tiers, ["fast", "balanced", "strong"]);
+  assert.deepEqual(config.aliases, ["fast", "balanced", "strong"]);
   const claudeGlm = config.presets.get("claude-glm");
   assert.deepEqual(claudeGlm.get("fast"), { provider: "claude-code", id: "claude-haiku-5-5", effort: "low" });
   assert.deepEqual(claudeGlm.get("balanced"), { provider: "opencode-go", id: "glm-5.4", effort: "high" });
@@ -99,12 +99,12 @@ test("loadConfig reads presets, resolves extends and maps providers", (t) => {
 
 test("loadConfig reports each invalid entry once", (t) => {
   makeAgentDir(t, {
-    tiers: ["cheap", "deep"],
-    defaultTier: "strong",
+    aliases: ["cheap", "deep"],
+    defaultAlias: "strong",
     providers: {},
     presets: {
       ok: { cheap: { provider: "a", model: "b" }, deep: { model: "b" }, strong: { provider: "a", model: "b" } },
-      stringy: { cheap: "a/b", deep: { provider: "tier", model: "cheap" } },
+      stringy: { cheap: "a/b", deep: { provider: "alias", model: "cheap" } },
       orphan: { extends: "missing" },
       proto: { extends: "__proto__" },
       loopA: { extends: "loopB" },
@@ -118,17 +118,17 @@ test("loadConfig reports each invalid entry once", (t) => {
     providerPresets: { x: "orphan" },
   });
   const { config, errors } = loadConfig();
-  assert.deepEqual(config.tiers, ["cheap", "deep"]);
-  assert.equal(config.defaultTier, undefined);
+  assert.deepEqual(config.aliases, ["cheap", "deep"]);
+  assert.equal(config.defaultAlias, undefined);
   assert.deepEqual([...config.presets.keys()], ["ok", "stringy", "effort"]);
   assert.equal(config.providerPresets.size, 0);
   assert.deepEqual(errors, [
     `"providers" is no longer read: move its tables to "presets" and map providers in "providerPresets"`,
-    `"defaultTier" "strong" is not one of the tiers`,
+    `"defaultAlias" "strong" is not one of the aliases`,
     `skipped presets.ok.deep: "provider" and "model" must be non-empty strings, for example "provider": "opencode-go", "model": "glm-5.4"`,
-    `skipped presets.ok.strong: "strong" is not one of the tiers`,
+    `skipped presets.ok.strong: "strong" is not one of the aliases`,
     `skipped presets.stringy.cheap: the value must be an object with "provider", "model" and an optional "effort"`,
-    `skipped presets.stringy.deep: "provider" must name a real provider, not "tier"`,
+    `skipped presets.stringy.deep: "provider" must name a real provider, not "alias"`,
     `skipped preset "orphan": "extends" names no preset`,
     `skipped preset "proto": "extends" names no preset`,
     `skipped preset "loopB": "extends" forms a cycle`,
@@ -148,7 +148,7 @@ test("loadConfig returns defaults for a missing file and reports invalid JSON", 
   process.env.PI_CODING_AGENT_DIR = join(dir, "missing");
   const missing = loadConfig();
   assert.deepEqual(missing.errors, []);
-  assert.deepEqual(missing.config.tiers, ["fast", "balanced", "strong"]);
+  assert.deepEqual(missing.config.aliases, ["fast", "balanced", "strong"]);
 });
 
 test("selectPreset prefers the applied preset, then the provider, then default", (t) => {
@@ -161,22 +161,22 @@ test("selectPreset prefers the applied preset, then the provider, then default",
   assert.equal(selectPreset(loadConfig().config, undefined, "claude-code"), undefined);
 });
 
-test("routeTier routes each user request by the preset in effect", async (t) => {
+test("routeAlias routes each user request by the preset in effect", async (t) => {
   makeAgentDir(t, CONFIG);
   const { config } = loadConfig();
-  assert.deepEqual(await routeTier(config, undefined, "fast", USER_REQUEST, makeContext("claude-code")), {
+  assert.deepEqual(await routeAlias(config, undefined, "fast", USER_REQUEST, makeContext("claude-code")), {
     model: { provider: "claude-code", id: "claude-haiku-5-5" },
     thinkingLevel: "low",
   });
-  assert.deepEqual(await routeTier(config, "claude-glm", "balanced", USER_REQUEST, makeContext("claude-code")), {
+  assert.deepEqual(await routeAlias(config, "claude-glm", "balanced", USER_REQUEST, makeContext("claude-code")), {
     model: { provider: "opencode-go", id: "glm-5.4" },
     thinkingLevel: "high",
   });
-  const glm = await routeTier(config, undefined, "balanced", USER_REQUEST, makeContext("openai-codex"));
+  const glm = await routeAlias(config, undefined, "balanced", USER_REQUEST, makeContext("openai-codex"));
   assert.equal(glm.thinkingLevel, "medium");
 
   const previous = { model: { provider: "x", id: "y" }, thinkingLevel: "high" };
-  const nextUserTurn = await routeTier(
+  const nextUserTurn = await routeAlias(
     config,
     undefined,
     "fast",
@@ -186,22 +186,22 @@ test("routeTier routes each user request by the preset in effect", async (t) => 
   assert.equal(nextUserTurn.model.id, "claude-haiku-5-5");
 });
 
-test("routeTier keeps the previous model on continuations and retries", async (t) => {
+test("routeAlias keeps the previous model on continuations and retries", async (t) => {
   makeAgentDir(t, CONFIG);
   const { config } = loadConfig();
   const previous = { model: { provider: "x", id: "y" }, thinkingLevel: "high" };
   const failed = { model: { provider: "x", id: "z" }, thinkingLevel: "low", message: {} };
   const ctx = makeContext("claude-code");
   const continuation = { reason: "continuation", previous, messages: [] };
-  assert.deepEqual(await routeTier(config, undefined, "fast", continuation, ctx), previous);
+  assert.deepEqual(await routeAlias(config, undefined, "fast", continuation, ctx), previous);
   const retry = { reason: "retry", previous, failed, messages: [] };
-  assert.deepEqual(await routeTier(config, undefined, "fast", retry, ctx), {
+  assert.deepEqual(await routeAlias(config, undefined, "fast", retry, ctx), {
     model: failed.model,
     thinkingLevel: "low",
   });
 });
 
-test("routeTier refreshes a provider whose model is not listed yet, and explains failures", async (t) => {
+test("routeAlias refreshes a provider whose model is not listed yet, and explains failures", async (t) => {
   makeAgentDir(t, CONFIG);
   const { config } = loadConfig();
   let refreshed = false;
@@ -210,15 +210,15 @@ test("routeTier refreshes a provider whose model is not listed yet, and explains
     assert.deepEqual(options, { providers: ["claude-code"] });
     refreshed = true;
   };
-  assert.equal((await routeTier(config, undefined, "fast", USER_REQUEST, ctx)).model.id, "claude-haiku-5-5");
+  assert.equal((await routeAlias(config, undefined, "fast", USER_REQUEST, ctx)).model.id, "claude-haiku-5-5");
 
   const missing = makeContext("claude-code", () => undefined);
-  await assert.rejects(routeTier(config, undefined, "fast", USER_REQUEST, missing), /not in the model catalog/);
+  await assert.rejects(routeAlias(config, undefined, "fast", USER_REQUEST, missing), /not in the model catalog/);
 });
 
-test("routeTier falls back to the default preset, then to the orchestrator's model with a warning", async (t) => {
+test("routeAlias falls back to the default preset, then to the orchestrator's model with a warning", async (t) => {
   makeAgentDir(t, {
-    tiers: ["fast", "strong", "rare"],
+    aliases: ["fast", "strong", "rare"],
     presets: {
       base: { fast: { provider: "a", model: "base-fast" } },
       child: { extends: "base" },
@@ -229,7 +229,7 @@ test("routeTier falls back to the default preset, then to the orchestrator's mod
   const { config } = loadConfig();
   const notify = mock.fn();
   const ctx = { ...makeContext("claude-code"), ui: { notify } };
-  const route = (tier) => routeTier(config, "child", tier, USER_REQUEST, ctx);
+  const route = (alias) => routeAlias(config, "child", alias, USER_REQUEST, ctx);
 
   assert.equal((await route("fast")).model.id, "base-fast");
   assert.equal((await route("strong")).model.id, "default-strong");
@@ -238,19 +238,19 @@ test("routeTier falls back to the default preset, then to the orchestrator's mod
   assert.deepEqual(await route("rare"), { model: ctx.model, thinkingLevel: "medium" });
   assert.match(notify.mock.calls[0].arguments[0], /preset child, its parents and the default preset have no model/);
 
-  const virtual = { ...ctx, model: { provider: "tier", id: "fast", api: "virtual" } };
-  await assert.rejects(routeTier(config, "child", "rare", USER_REQUEST, virtual), /cannot stand in/);
+  const virtual = { ...ctx, model: { provider: "alias", id: "fast", api: "virtual" } };
+  await assert.rejects(routeAlias(config, "child", "rare", USER_REQUEST, virtual), /cannot stand in/);
 
   makeAgentDir(t, { presets: { p: { fast: { provider: "a", model: "b" } } } });
   const unmapped = loadConfig().config;
-  const noPreset = await routeTier(unmapped, undefined, "fast", USER_REQUEST, ctx);
+  const noPreset = await routeAlias(unmapped, undefined, "fast", USER_REQUEST, ctx);
   assert.equal(noPreset.model, ctx.model);
   assert.match(notify.mock.calls.at(-1).arguments[0], /no preset applies to provider "claude-code"/);
 });
 
-test("session_start warns about tiers that no preset sets, also through extends and default", (t) => {
+test("session_start warns about aliases that no preset sets, also through extends and default", (t) => {
   const ext = startExtension(t, {
-    tiers: ["fast", "strong", "rare"],
+    aliases: ["fast", "strong", "rare"],
     presets: {
       base: { fast: { provider: "a", model: "b" } },
       child: { extends: "base", rare: { provider: "a", model: "c" } },
@@ -263,91 +263,91 @@ test("session_start warns about tiers that no preset sets, also through extends 
     .filter((call) => call.arguments[1] === "warning")
     .map((call) => call.arguments[0]);
   assert.deepEqual(warnings, [
-    "pi-subagent-tiers: preset base has no model for rare in itself, its parents or the default preset, so these tiers run on the orchestrator's model",
-    "pi-subagent-tiers: preset fallback has no model for fast, rare in itself, its parents or the default preset, so these tiers run on the orchestrator's model",
+    "pi-model-aliases: preset base has no model for rare in itself, its parents or the default preset, so these aliases run on the session's model",
+    "pi-model-aliases: preset fallback has no model for fast, rare in itself, its parents or the default preset, so these aliases run on the session's model",
   ]);
 });
 
-test("the Agent hook sets the agent file's tier, then the default tier", async (t) => {
+test("the Agent hook sets the agent file's alias, then the default alias", async (t) => {
   const ext = startExtension(t, CONFIG, {
-    "reviewer.md": "name: reviewer\ntier: strong",
+    "reviewer.md": "name: reviewer\nalias: strong",
     "pinned.md": "model: claude-code/claude-opus-5-5",
-    "off.md": "name: off\ntier: strong\nenabled: false",
-    "a.md": "name: Twin\ntier: fast",
-    "b.md": "name: twin\ntier: strong",
-    "blank.md": "name: '  '\ntier: fast",
-    "bom.md": "\uFEFF---\ntier: fast\n---\nBody\n",
+    "off.md": "name: off\nalias: strong\nenabled: false",
+    "a.md": "name: Twin\nalias: fast",
+    "b.md": "name: twin\nalias: strong",
+    "blank.md": "name: '  '\nalias: fast",
+    "bom.md": "\uFEFF---\nalias: fast\n---\nBody\n",
   });
-  writeFileSync(join(ext.ctx.cwd, "agents", "bom.md"), "\uFEFF---\ntier: fast\n---\nBody\n");
+  writeFileSync(join(ext.ctx.cwd, "agents", "bom.md"), "\uFEFF---\nalias: fast\n---\nBody\n");
   ext.handlers.get("session_start")({}, ext.ctx);
   const run = (input, toolName = "Agent") => {
     ext.handlers.get("tool_call")({ type: "tool_call", toolName, toolCallId: "1", input }, ext.ctx);
     return input.model;
   };
-  assert.equal(run({ subagent_type: " reviewer " }), "tier/strong");
-  assert.equal(run({ subagent_type: "REVIEWER" }), "tier/strong");
-  assert.equal(run({ subagent_type: "blank" }), "tier/fast");
-  assert.equal(run({ subagent_type: "bom" }), "tier/fast");
-  assert.equal(run({ subagent_type: "general-purpose" }), "tier/balanced");
-  assert.equal(run({ subagent_type: "off" }), "tier/balanced");
-  assert.equal(run({ subagent_type: "TWIN" }), "tier/balanced");
+  assert.equal(run({ subagent_type: " reviewer " }), "alias/strong");
+  assert.equal(run({ subagent_type: "REVIEWER" }), "alias/strong");
+  assert.equal(run({ subagent_type: "blank" }), "alias/fast");
+  assert.equal(run({ subagent_type: "bom" }), "alias/fast");
+  assert.equal(run({ subagent_type: "general-purpose" }), "alias/balanced");
+  assert.equal(run({ subagent_type: "off" }), "alias/balanced");
+  assert.equal(run({ subagent_type: "TWIN" }), "alias/balanced");
   assert.equal(run({ subagent_type: "pinned" }), undefined);
-  assert.equal(run({ subagent_type: "reviewer", model: "tier/fast" }), "tier/fast");
-  assert.equal(run({ subagent_type: "reviewer", model: " " }), "tier/strong");
+  assert.equal(run({ subagent_type: "reviewer", model: "alias/fast" }), "alias/fast");
+  assert.equal(run({ subagent_type: "reviewer", model: " " }), "alias/strong");
   assert.equal(run({ subagent_type: "reviewer" }, "bash"), undefined);
 });
 
 test("the Agent hook leaves calls alone when no preset applies", (t) => {
-  const ext = startExtension(t, { presets: CONFIG.presets, defaultTier: "fast" });
+  const ext = startExtension(t, { presets: CONFIG.presets, defaultAlias: "fast" });
   const input = { subagent_type: "general-purpose" };
   ext.handlers.get("tool_call")({ type: "tool_call", toolName: "Agent", toolCallId: "1", input }, ext.ctx);
   assert.equal(input.model, undefined);
 });
 
-test("session_start warns about an unknown tier in an agent file and config errors", (t) => {
-  const ext = startExtension(t, { ...CONFIG, providers: {} }, { "typo.md": "name: typo\ntier: strnog" });
+test("session_start warns about an unknown alias in an agent file and config errors", (t) => {
+  const ext = startExtension(t, { ...CONFIG, providers: {} }, { "typo.md": "name: typo\nalias: strnog" });
   ext.handlers.get("session_start")({}, ext.ctx);
   const messages = ext.notify.mock.calls.map((call) => call.arguments[0]).join("\n");
   assert.match(messages, /"providers" is no longer read/);
-  assert.match(messages, /agent typo \(.*typo\.md\): tier "strnog" is not one of the tiers, so it uses balanced/);
+  assert.match(messages, /agent typo \(.*typo\.md\): alias "strnog" is not one of the aliases, so it uses balanced/);
 });
 
-test("only the first instance registers the tiers and the command, and it unregisters them on shutdown", (t) => {
+test("only the first instance registers the aliases and the command, and it unregisters them on shutdown", (t) => {
   const root = startExtension(t, CONFIG);
   const child = startExtension(t, CONFIG);
   assert.deepEqual([...root.routers.keys()], ["fast", "balanced", "strong"]);
-  assert.ok(root.commands.has("tiers"));
+  assert.ok(root.commands.has("aliases"));
   assert.equal(child.routers.size, 0);
   assert.equal(child.commands.size, 0);
   assert.ok(child.handlers.has("tool_call"));
 
   root.shutdown();
-  assert.deepEqual(root.unregistered, ["tier/fast", "tier/balanced", "tier/strong"]);
+  assert.deepEqual(root.unregistered, ["alias/fast", "alias/balanced", "alias/strong"]);
   assert.equal(startExtension(t, CONFIG).routers.size, 3);
 });
 
-test("/tiers applies a preset, stores it in the session and returns to auto", async (t) => {
+test("/aliases applies a preset, stores it in the session and returns to auto", async (t) => {
   const ext = startExtension(t, CONFIG);
-  const tiers = ext.commands.get("tiers");
+  const aliases = ext.commands.get("aliases");
   const route = () => ext.routers.get("balanced")(USER_REQUEST, ext.ctx);
   const lastNotice = () => ext.notify.mock.calls.at(-1).arguments[0];
 
   assert.deepEqual(
-    tiers.getArgumentCompletions("cl").map((item) => item.value),
+    aliases.getArgumentCompletions("cl").map((item) => item.value),
     ["claude", "claude-glm"],
   );
   assert.equal((await route()).model.id, "claude-sonnet-5-5");
 
-  await tiers.handler("claude-glm", ext.ctx);
+  await aliases.handler("claude-glm", ext.ctx);
   assert.equal((await route()).model.id, "glm-5.4");
   assert.deepEqual(ext.entries.at(-1).data, { preset: "claude-glm" });
   assert.match(lastNotice(), /^Preset claude-glm \(applied\)\n {2}fast: claude-code\/claude-haiku-5-5 · low\n/);
 
-  await tiers.handler("nope", ext.ctx);
+  await aliases.handler("nope", ext.ctx);
   assert.match(lastNotice(), /Unknown preset "nope"/);
   assert.equal((await route()).model.id, "glm-5.4");
 
-  await tiers.handler("auto", ext.ctx);
+  await aliases.handler("auto", ext.ctx);
   assert.equal((await route()).model.id, "claude-sonnet-5-5");
   assert.match(lastNotice(), /^Preset claude \(default for claude-code\)/);
 });
@@ -355,33 +355,33 @@ test("/tiers applies a preset, stores it in the session and returns to auto", as
 test("session_start and session_tree restore the applied preset from the branch", async (t) => {
   const ext = startExtension(t, CONFIG);
   const route = () => ext.routers.get("balanced")(USER_REQUEST, ext.ctx);
-  ext.entries.push({ type: "custom", customType: "subagent-tiers-preset", data: { preset: "claude-glm" } });
+  ext.entries.push({ type: "custom", customType: "model-aliases-preset", data: { preset: "claude-glm" } });
   ext.handlers.get("session_start")({}, ext.ctx);
   assert.equal((await route()).model.id, "glm-5.4");
 
-  ext.entries.push({ type: "custom", customType: "subagent-tiers-preset", data: { preset: "deleted" } });
+  ext.entries.push({ type: "custom", customType: "model-aliases-preset", data: { preset: "deleted" } });
   ext.handlers.get("session_tree")({}, ext.ctx);
   assert.equal((await route()).model.id, "claude-sonnet-5-5");
   assert.match(ext.notify.mock.calls.at(-1).arguments[0], /"deleted" of this session no longer exists/);
 });
 
-test("before_agent_start adds a note with the tiers of the preset in effect", async (t) => {
+test("before_agent_start adds a note with the aliases of the preset in effect", async (t) => {
   const ext = startExtension(t, CONFIG);
   const run = (handlers, ctx, sections = { other: "x" }) => {
     handlers.get("before_agent_start")({ systemPromptOptions: { sections } }, ctx);
     return sections;
   };
   assert.equal(
-    run(ext.handlers, ext.ctx)["subagent-tiers"],
-    "Subagent model tiers: fast (claude-code/claude-haiku-5-5 · low), balanced (claude-code/claude-sonnet-5-5), " +
+    run(ext.handlers, ext.ctx)["model-aliases"],
+    "Model aliases: fast (claude-code/claude-haiku-5-5 · low), balanced (claude-code/claude-sonnet-5-5), " +
       "strong (claude-code/claude-opus-5-5 · high). " +
-      'Pass model "tier/<name>" to Agent or workflow agent() to pick one by task difficulty. ' +
-      "Without a model, a subagent uses its agent file's tier, else balanced.",
+      'Pass model "alias/<name>" to Agent or workflow agent() to pick a subagent model. ' +
+      "Without a model, a subagent uses its agent file's alias, else balanced.",
   );
-  await ext.commands.get("tiers").handler("claude-glm", ext.ctx);
-  assert.match(run(ext.handlers, ext.ctx)["subagent-tiers"], /balanced \(opencode-go\/glm-5\.4 · high\)/);
+  await ext.commands.get("aliases").handler("claude-glm", ext.ctx);
+  assert.match(run(ext.handlers, ext.ctx)["model-aliases"], /balanced \(opencode-go\/glm-5\.4 · high\)/);
   ext.shutdown();
 
   const bare = startExtension(t, { presets: CONFIG.presets });
-  assert.deepEqual(run(bare.handlers, bare.ctx, { "subagent-tiers": "stale", other: "x" }), { other: "x" });
+  assert.deepEqual(run(bare.handlers, bare.ctx, { "model-aliases": "stale", other: "x" }), { other: "x" });
 });

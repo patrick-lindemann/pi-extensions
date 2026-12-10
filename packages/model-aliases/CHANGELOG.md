@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Changed
+
+- The package is renamed from `@patrick-lindemann/pi-subagent-tiers` to `@patrick-lindemann/pi-model-aliases`. Remove the old package and install the new one. Aliases work for any model setting, not only for subagents.
+- Tiers are now aliases. Each change below has no fallback to the old name:
+  - The models are named `alias/<name>`. They were named `tier/<name>`.
+  - The configuration file is `~/.pi/agent/model-aliases.json`. It was `subagent-tiers.json`.
+  - The keys `tiers` and `defaultTier` are now `aliases` and `defaultAlias`.
+  - Agent files set `alias:` in their frontmatter. They set `tier:`.
+  - The `/tiers` command is now `/aliases`.
+- A session drops the preset that `/tiers` applied in it. Apply it again with `/aliases <preset>`.
+- When no preset sets an alias, the warning names the session's model. It named the orchestrator's model.
+
 ## [0.1.1] - 2026-12-07
 
 ### Changed
@@ -20,6 +32,6 @@
 - Apply a preset to a session with `/tiers <preset>`, return to the provider default with `/tiers auto`, and show the tiers in effect with `/tiers`.
 - Tell the orchestrator in its system prompt which tiers exist and which model each uses, so that it picks a tier for `Agent` and workflow `agent()` calls.
 
-[Unreleased]: https://github.com/patrick-lindemann/pi-subagent-tiers/compare/v0.1.1...HEAD
-[0.1.1]: https://github.com/patrick-lindemann/pi-subagent-tiers/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/patrick-lindemann/pi-subagent-tiers/releases/tag/v0.1.0
+[Unreleased]: https://github.com/patrick-lindemann/pi-model-aliases/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/patrick-lindemann/pi-model-aliases/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/patrick-lindemann/pi-model-aliases/releases/tag/v0.1.0

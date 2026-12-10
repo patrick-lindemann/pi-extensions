@@ -6,7 +6,7 @@ import { mock, test } from "node:test";
 import { expandAlias, loadAliases, registerExtension } from "../src/extension.ts";
 
 function writeConfig(content) {
-  const path = join(mkdtempSync(join(tmpdir(), "pi-aliases-")), "command-aliases.json");
+  const path = join(mkdtempSync(join(tmpdir(), "pi-command-aliases-")), "command-aliases.json");
   writeFileSync(path, typeof content === "string" ? content : JSON.stringify(content));
   return path;
 }
@@ -60,7 +60,7 @@ test("loadAliases strips leading slashes and reports invalid entries", () => {
 });
 
 test("loadAliases returns no aliases and no errors for a missing file", () => {
-  const { aliases, errors } = loadAliases(join(tmpdir(), "pi-aliases-missing", "none.json"));
+  const { aliases, errors } = loadAliases(join(tmpdir(), "pi-command-aliases-missing", "none.json"));
   assert.equal(aliases.size, 0);
   assert.deepEqual(errors, []);
 });

@@ -9,6 +9,7 @@ import {
   parseFrontmatter,
 } from "@earendil-works/pi-coding-agent";
 import {
+  ALIAS_PROVIDER,
   AUTO,
   type Config,
   EFFORTS,
@@ -17,26 +18,25 @@ import {
   formatTarget,
   loadConfig,
   selectPreset,
-  TIER_PROVIDER,
 } from "./config.ts";
 
-const PRESET_ENTRY = "subagent-tiers-preset";
-const PROMPT_SECTION = "subagent-tiers";
-const OWNER_KEY = Symbol.for("pi-subagent-tiers:owner");
+const PRESET_ENTRY = "model-aliases-preset";
+const PROMPT_SECTION = "model-aliases";
+const OWNER_KEY = Symbol.for("pi-model-aliases:owner");
 
-type Agent = { tier?: string; model?: string; enabled: boolean; path: string };
+type Agent = { alias?: string; model?: string; enabled: boolean; path: string };
 type Owner = { presetInEffect: () => ReturnType<typeof selectPreset> };
 
 /**
- * Returns the model and effort for one request to `tier/<tier>` from the preset in effect, its
- * parents or the default preset. When none sets the tier, or no preset applies, the request runs on
- * the orchestrator's model and the user gets a warning. Tool follow-ups and retries stay on the
+ * Returns the model and effort for one request to `alias/<alias>` from the preset in effect, its
+ * parents or the default preset. When none sets the alias, or no preset applies, the request runs on
+ * the session's model and the user gets a warning. Tool follow-ups and retries stay on the
  * model that answered last, so that prompt caches and thinking signatures stay valid.
  */
-export async function routeTier(
+export async function routeAlias(
   config: Config,
   applied: string | undefined,
-  tier: string,
+  alias: string,
   request: ModelRouteRequest,
   ctx: ExtensionContext,
 ) {
@@ -46,17 +46,17 @@ export async function routeTier(
   }
   const provider = ctx.model?.provider;
   const selected = selectPreset(config, applied, provider);
-  const target = selected && findTarget(config, selected.id, tier);
+  const target = selected && findTarget(config, selected.id, alias);
   if (!target) {
-    const orchestrator = ctx.model;
+    const current = ctx.model;
     const reason = selected
-      ? `preset ${selected.id}, its parents and the default preset have no model for tier "${tier}"`
+      ? `preset ${selected.id}, its parents and the default preset have no model for alias "${alias}"`
       : `no preset applies to provider "${provider}"`;
-    if (!orchestrator || orchestrator.api === "virtual" || orchestrator.provider === TIER_PROVIDER) {
-      throw new Error(`pi-subagent-tiers: ${reason}, and the orchestrator's model cannot stand in.`);
+    if (!current || current.api === "virtual" || current.provider === ALIAS_PROVIDER) {
+      throw new Error(`pi-model-aliases: ${reason}, and the session's model cannot stand in.`);
     }
-    ctx.ui.notify(`pi-subagent-tiers: ${reason}, so the subagent uses the orchestrator's model`, "warning");
-    return { model: orchestrator, thinkingLevel: request.thinkingLevel };
+    ctx.ui.notify(`pi-model-aliases: ${reason}, so the request uses the session's model`, "warning");
+    return { model: current, thinkingLevel: request.thinkingLevel };
   }
   let model = ctx.modelRegistry.find(target.provider, target.id);
   if (!model) {
@@ -67,7 +67,7 @@ export async function routeTier(
   }
   if (!model) {
     throw new Error(
-      `Preset "${selected?.id}" names ${formatTarget(target)} for tier "${tier}", which is not in the model catalog.`,
+      `Preset "${selected?.id}" names ${formatTarget(target)} for alias "${alias}", which is not in the model catalog.`,
     );
   }
   return { model, thinkingLevel: target.effort ?? request.thinkingLevel };
@@ -102,7 +102,7 @@ function loadAgents(cwd: string): Map<string, Agent> {
         continue;
       }
       agents.set(name, {
-        tier: typeof frontmatter.tier === "string" ? frontmatter.tier : undefined,
+        alias: typeof frontmatter.alias === "string" ? frontmatter.alias : undefined,
         model: typeof frontmatter.model === "string" ? frontmatter.model : undefined,
         enabled: frontmatter.enabled !== false,
         path,
@@ -120,11 +120,11 @@ function findAgent(agents: Map<string, Agent>, type: string): Agent | undefined 
 }
 
 /**
- * Sets `model` on an `Agent` tool call that names none: `tier/<tier>` from the agent file's `tier:`,
- * else `tier/<defaultTier>`. Leaves the call alone when no preset is in effect or when the agent
+ * Sets `model` on an `Agent` tool call that names none: `alias/<alias>` from the agent file's `alias:`,
+ * else `alias/<defaultAlias>`. Leaves the call alone when no preset is in effect or when the agent
  * file sets `model:`, which pi-subagents ranks above the call.
  */
-function applyDefaultTier(
+function applyDefaultAlias(
   input: { subagent_type?: string; model?: string },
   config: Config,
   owner: Owner | undefined,
@@ -137,15 +137,15 @@ function applyDefaultTier(
   if (agent?.model !== undefined) {
     return;
   }
-  const tier = agent?.tier !== undefined && config.tiers.includes(agent.tier) ? agent.tier : config.defaultTier;
-  if (tier !== undefined) {
-    input.model = `${TIER_PROVIDER}/${tier}`;
+  const alias = agent?.alias !== undefined && config.aliases.includes(agent.alias) ? agent.alias : config.defaultAlias;
+  if (alias !== undefined) {
+    input.model = `${ALIAS_PROVIDER}/${alias}`;
   }
 }
 
 /**
- * Registers the tiers as virtual models, the `/tiers` command and the hooks that give subagents a
- * tier and tell the orchestrator about the tiers. Reads `subagent-tiers.json` from Pi's agent
+ * Registers the aliases as virtual models, the `/aliases` command and the hooks that give subagents an
+ * alias and tell the main session about the aliases. Reads `model-aliases.json` from Pi's agent
  * directory once, when the extension loads.
  */
 export function registerExtension(pi: ExtensionAPI): void {
@@ -154,12 +154,12 @@ export function registerExtension(pi: ExtensionAPI): void {
 
   pi.on("tool_call", (event, ctx) => {
     if (isToolCallEventType<"Agent", { subagent_type?: string; model?: string }>("Agent", event)) {
-      applyDefaultTier(event.input, config, global[OWNER_KEY], ctx.cwd);
+      applyDefaultAlias(event.input, config, global[OWNER_KEY], ctx.cwd);
     }
   });
 
   // Subagent sessions load this extension again in the same process and share the model runtime.
-  // Only the first instance, in the orchestrator's session, registers the tiers and the command,
+  // Only the first instance, in the orchestrator's session, registers the aliases and the command,
   // and holds the applied preset. The other instances read the preset through the shared owner.
   if (global[OWNER_KEY] !== undefined) {
     return;
@@ -168,18 +168,18 @@ export function registerExtension(pi: ExtensionAPI): void {
   let session: ExtensionContext | undefined;
   global[OWNER_KEY] = { presetInEffect: () => selectPreset(config, applied, session?.model?.provider) };
 
-  for (const tier of config.tiers) {
+  for (const alias of config.aliases) {
     pi.registerVirtualModel({
-      provider: TIER_PROVIDER,
-      id: tier,
-      name: `Tier ${tier}`,
+      provider: ALIAS_PROVIDER,
+      id: alias,
+      name: `Alias ${alias}`,
       thinkingLevels: EFFORTS,
-      route: (request, ctx) => routeTier(config, applied, tier, request, ctx),
+      route: (request, ctx) => routeAlias(config, applied, alias, request, ctx),
     });
   }
 
-  pi.registerCommand("tiers", {
-    description: "Apply a subagent tier preset: /tiers <preset>, /tiers auto, or /tiers to show",
+  pi.registerCommand("aliases", {
+    description: "Apply a model alias preset: /aliases <preset>, /aliases auto, or /aliases to show",
     getArgumentCompletions: (prefix) => {
       const items = [AUTO, ...config.presets.keys()]
         .filter((id) => id.startsWith(prefix.trim()))
@@ -205,9 +205,9 @@ export function registerExtension(pi: ExtensionAPI): void {
         );
         return;
       }
-      const lines = config.tiers.map((tier) => {
-        const target = findTarget(config, selected.id, tier);
-        return `  ${tier}: ${target ? formatTarget(target) : "orchestrator's model (no preset sets this tier)"}`;
+      const lines = config.aliases.map((alias) => {
+        const target = findTarget(config, selected.id, alias);
+        return `  ${alias}: ${target ? formatTarget(target) : "session's model (no preset sets this alias)"}`;
       });
       const source = applied === undefined ? `default for ${provider}` : "applied";
       ctx.ui.notify([`Preset ${selected.id} (${source})`, ...lines].join("\n"), "info");
@@ -221,7 +221,7 @@ export function registerExtension(pi: ExtensionAPI): void {
     const stored = entry?.type === "custom" ? (entry.data as { preset?: string } | undefined)?.preset : undefined;
     applied = stored !== undefined && config.presets.has(stored) ? stored : undefined;
     if (stored !== undefined && applied === undefined) {
-      ctx.ui.notify(`pi-subagent-tiers: preset "${stored}" of this session no longer exists`, "warning");
+      ctx.ui.notify(`pi-model-aliases: preset "${stored}" of this session no longer exists`, "warning");
     }
   };
 
@@ -230,29 +230,29 @@ export function registerExtension(pi: ExtensionAPI): void {
     restore(ctx);
     const problems = [...errors];
     for (const [name, agent] of loadAgents(ctx.cwd)) {
-      if (agent.tier !== undefined && !config.tiers.includes(agent.tier)) {
-        const fallback = config.defaultTier ? `, so it uses ${config.defaultTier}` : "";
-        problems.push(`agent ${name} (${agent.path}): tier "${agent.tier}" is not one of the tiers${fallback}`);
+      if (agent.alias !== undefined && !config.aliases.includes(agent.alias)) {
+        const fallback = config.defaultAlias ? `, so it uses ${config.defaultAlias}` : "";
+        problems.push(`agent ${name} (${agent.path}): alias "${agent.alias}" is not one of the aliases${fallback}`);
       }
     }
     for (const problem of problems) {
-      ctx.ui.notify(`pi-subagent-tiers: ${problem}`, "error");
+      ctx.ui.notify(`pi-model-aliases: ${problem}`, "error");
     }
     for (const gap of findGaps(config)) {
-      ctx.ui.notify(`pi-subagent-tiers: ${gap}`, "warning");
+      ctx.ui.notify(`pi-model-aliases: ${gap}`, "warning");
     }
     // Providers can still be discovering their models at startup, so the check waits for a refresh.
     // The session can end before the refresh does, and its context then throws: nothing is reported.
     const targets = [...config.presets].flatMap(([id, preset]) =>
-      [...preset].map(([tier, target]) => ({ id, tier, target })),
+      [...preset].map(([alias, target]) => ({ id, alias, target })),
     );
     void (async () => {
       try {
         await ctx.modelRegistry.refresh({ providers: [...new Set(targets.map(({ target }) => target.provider))] });
-        for (const { id, tier, target } of targets) {
+        for (const { id, alias, target } of targets) {
           if (!ctx.modelRegistry.find(target.provider, target.id)) {
             ctx.ui.notify(
-              `pi-subagent-tiers: presets.${id}.${tier}: ${formatTarget(target)} is not in the model catalog`,
+              `pi-model-aliases: presets.${id}.${alias}: ${formatTarget(target)} is not in the model catalog`,
               "warning",
             );
           }
@@ -270,22 +270,22 @@ export function registerExtension(pi: ExtensionAPI): void {
       delete sections[PROMPT_SECTION];
       return;
     }
-    const tiers = config.tiers.flatMap((tier) => {
-      const target = findTarget(config, selected.id, tier);
-      return target ? [`${tier} (${formatTarget(target)})`] : [];
+    const aliases = config.aliases.flatMap((alias) => {
+      const target = findTarget(config, selected.id, alias);
+      return target ? [`${alias} (${formatTarget(target)})`] : [];
     });
-    const fallback = config.defaultTier
-      ? ` Without a model, a subagent uses its agent file's tier, else ${config.defaultTier}.`
+    const fallback = config.defaultAlias
+      ? ` Without a model, a subagent uses its agent file's alias, else ${config.defaultAlias}.`
       : "";
     sections[PROMPT_SECTION] =
-      `Subagent model tiers: ${tiers.join(", ")}. ` +
-      `Pass model "tier/<name>" to Agent or workflow agent() to pick one by task difficulty.${fallback}`;
+      `Model aliases: ${aliases.join(", ")}. ` +
+      `Pass model "alias/<name>" to Agent or workflow agent() to pick a subagent model.${fallback}`;
   });
 
   pi.on("session_shutdown", () => {
-    // A tier that a reload removes would otherwise stay registered with this instance's stale context.
-    for (const tier of config.tiers) {
-      pi.unregisterVirtualModel(TIER_PROVIDER, tier);
+    // An alias that a reload removes would otherwise stay registered with this instance's stale context.
+    for (const alias of config.aliases) {
+      pi.unregisterVirtualModel(ALIAS_PROVIDER, alias);
     }
     delete global[OWNER_KEY];
   });
