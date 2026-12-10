@@ -29,6 +29,6 @@
 - Run slash commands, including built-in commands, through aliases set in `~/.pi/agent/command-aliases.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/command-aliases
-[0.1.2]: https://github.com/patrick-lindemann/pi-extensions/releases/tag/pi-command-aliases@0.1.2
+[0.1.2]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-command-aliases@0.1.2/packages/command-aliases
 [0.1.1]: https://github.com/patrick-lindemann/pi-aliases/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/patrick-lindemann/pi-aliases/releases/tag/v0.1.0
