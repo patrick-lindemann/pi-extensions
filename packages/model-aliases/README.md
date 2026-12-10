@@ -88,7 +88,7 @@ An agent file with `model:` keeps that model, because pi-subagents ranks it abov
 
 An extension can use an alias when it looks up the model in Pi's model registry and sends the request with `ctx.modelRegistry.streamSimple()` or `completeSimple()`. Pi resolves the alias for these calls. It does not resolve an alias for `complete()` or `stream()`, or for requests sent with `@earendil-works/pi-ai` directly. Such an extension falls back to the session's model or makes no request.
 
-For example, an extension that takes a model setting can use `"alias/fast"` for short side tasks such as titles or summaries. Check the extension's documentation for the setting.
+For example, [pi-session-name](https://www.npmjs.com/package/@patrick-lindemann/pi-session-name) and [pi-session-recap](https://www.npmjs.com/package/@patrick-lindemann/pi-session-recap) accept `"model": "alias/fast"` in their config files. Check each extension's documentation for its setting.
 
 ## Limits
 
