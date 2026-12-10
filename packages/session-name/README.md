@@ -20,7 +20,7 @@ Name [Pi](https://pi.dev) sessions automatically from your first prompt. `pi-ses
 
 Send a prompt in any unnamed session. `pi-session-name` requests a title in the background, cleans up Markdown and quotes, and sets the session name.
 
-Run `/session-name` to generate a new name from the first user message of the current branch and replace the current name. To set a custom name yourself, use Pi's built-in `/name`.
+Run `/auto-name` to generate a new name from the first user message of the current branch and replace the current name. To set a custom name yourself, use Pi's built-in `/name`.
 
 ## Install
 
@@ -67,7 +67,7 @@ If the configured `model` is missing or its request fails, `pi-session-name` war
 ## Limits
 
 - The model receives only user prompt text, cut to `maxInputChars`. It does not see Pi's system prompt, assistant replies, tool calls, or images.
-- `/session-name` always reads the first user message of the current branch.
+- `/auto-name` always reads the first user message of the current branch.
 - Title replies are capped at 64 output tokens, and only the first non-empty line is used.
 
 ## Develop
