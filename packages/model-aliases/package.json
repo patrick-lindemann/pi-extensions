@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-model-aliases",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Model aliases for Pi, such as fast, balanced and strong, that resolve to a different model for each provider",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",

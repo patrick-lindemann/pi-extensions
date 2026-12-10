@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-10
+
 ### Changed
 
 - The package is renamed from `@patrick-lindemann/pi-aliases` to `@patrick-lindemann/pi-command-aliases`. Remove the old package and install the new one. `command-aliases.json` stays the same.
@@ -21,5 +23,6 @@
 - Run slash commands, including built-in commands, through aliases set in `~/.pi/agent/command-aliases.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/command-aliases
+[0.1.2]: https://github.com/patrick-lindemann/pi-extensions/releases/tag/pi-command-aliases@0.1.2
 [0.1.1]: https://github.com/patrick-lindemann/pi-aliases/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/patrick-lindemann/pi-aliases/releases/tag/v0.1.0
