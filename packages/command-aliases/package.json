@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-command-aliases",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Define custom aliases and shortcuts with preset arguments for Pi slash commands, including built-in commands like /thinking, /model, and /new, with autocomplete and per-project overrides",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",

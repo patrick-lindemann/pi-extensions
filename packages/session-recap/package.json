@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-session-recap",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Show a short recap of your Pi session when returning to an unfocused terminal, after idle time, on /resume or pi -c, or on demand with /recap",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
