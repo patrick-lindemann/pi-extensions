@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
 ### Added
 
 - `display.status: false` hides the usage from the status line. `/usage` still works.
@@ -108,6 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `quotaWindow`/`displayMode` keys automatically.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/usage
+[0.4.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-usage@0.4.0/packages/usage
 [0.3.1]: https://github.com/patrick-lindemann/pi-usage/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/patrick-lindemann/pi-usage/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/patrick-lindemann/pi-usage/compare/v0.2.0...v0.2.1
