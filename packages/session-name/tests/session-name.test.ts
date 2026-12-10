@@ -5,11 +5,12 @@ import { join } from "node:path";
 import { mock, test } from "node:test";
 import type { Context } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Container } from "@earendil-works/pi-tui";
 import { cleanTitle, defaultConfig, heuristicTitle, loadConfig, registerExtension } from "../src/extension.ts";
 
 type Handler = (event: unknown, ctx: ExtensionContext) => void;
 type Command = { handler: (args: string, ctx: ExtensionContext) => Promise<void> };
-type Reply = { text?: string; stopReason?: string; delay?: number; error?: Error };
+type Reply = { text?: string; stopReason?: string; delay?: number; error?: Error; wait?: Promise<void> };
 type FakeModel = { provider: string; id: string };
 
 const sessionModel: FakeModel = { provider: "anthropic", id: "claude" };
@@ -23,13 +24,23 @@ function writeConfig(content: unknown) {
 
 function startExtension(
   config: unknown,
-  { replies = [], models = [sessionModel], name }: { replies?: Reply[]; models?: FakeModel[]; name?: string } = {},
+  {
+    replies = [],
+    models = [sessionModel],
+    name,
+    tuiMode,
+    hasUI = true,
+  }: { replies?: Reply[]; models?: FakeModel[]; name?: string; tuiMode?: string; hasUI?: boolean } = {},
 ) {
   const handlers = new Map<string, Handler>();
   const commands = new Map<string, Command>();
   const state = { name, sessionId: "s1" };
   const notify = mock.fn();
+  const setStatus = mock.fn();
   const appendUsage = mock.fn();
+  const widgets = new Map<string, unknown>();
+  const document = new Container();
+  const tui = { mode: tuiMode, children: [document] };
   const requests: { model: FakeModel; context: Context; signal: AbortSignal }[] = [];
   const pi = {
     on: (event: string, handler: Handler) => handlers.set(event, handler),
@@ -42,8 +53,23 @@ function startExtension(
   } as unknown as ExtensionAPI;
   registerExtension(pi, writeConfig(config));
   const ctx = {
+    hasUI,
     model: sessionModel,
-    ui: { notify },
+    ui: {
+      notify,
+      setStatus,
+      theme: { fg: (_color: string, text: string) => text, bold: (text: string) => text },
+      setWidget: (key: string, content: unknown) => {
+        const previous = widgets.get(key) as { dispose?: () => void } | undefined;
+        previous?.dispose?.();
+        widgets.delete(key);
+        if (typeof content === "function") {
+          widgets.set(key, content(tui, {}));
+        } else if (content !== undefined) {
+          widgets.set(key, content);
+        }
+      },
+    },
     sessionManager: {
       getSessionId: () => state.sessionId,
       getBranch: () => [
@@ -58,6 +84,9 @@ function startExtension(
         const reply = replies.shift() ?? {};
         return {
           result: async () => {
+            if (reply.wait) {
+              await reply.wait;
+            }
             if (reply.delay) {
               await new Promise((resolve) => setTimeout(resolve, reply.delay));
             }
@@ -79,7 +108,7 @@ function startExtension(
   handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
   const prompt = (text: string) =>
     handlers.get("before_agent_start")?.({ type: "before_agent_start", messageType: "user", prompt: text }, ctx);
-  return { handlers, commands, ctx, state, notify, appendUsage, requests, prompt };
+  return { handlers, commands, ctx, state, notify, setStatus, appendUsage, widgets, document, requests, prompt };
 }
 
 function flush() {
@@ -278,14 +307,98 @@ test("drops the title when the session shuts down or changes", async () => {
   }
 });
 
-test("/session-name names the session again from the first user message", async () => {
+test("/auto-name names the session again from the first user message", async () => {
   const { commands, ctx, state, requests } = startExtension(
     {},
     { name: "Old", replies: [{ text: "Rust parser port" }] },
   );
-  await commands.get("session-name")?.handler("", ctx);
+  assert.equal(commands.has("session-name"), false);
+  await commands.get("auto-name")?.handler("", ctx);
   assert.equal(requests[0].context.messages[0].content, "Port the parser to Rust");
   assert.equal(state.name, "Rust parser port");
+});
+
+test("/auto-name shows in-view progress while running without footer status and clears it on finish", async () => {
+  const regularGate = Promise.withResolvers<void>();
+  const regular = startExtension({}, { replies: [{ text: "Rust parser port", wait: regularGate.promise }] });
+  const regularRun = regular.commands.get("auto-name")?.handler("", regular.ctx);
+  assert.deepEqual(regular.widgets.get("session-name"), ["auto-name", "Naming session…", ""]);
+  assert.equal(regular.setStatus.mock.callCount(), 0);
+  regularGate.resolve();
+  await regularRun;
+  assert.equal(regular.widgets.has("session-name"), false);
+  assert.equal(regular.state.name, "Rust parser port");
+  assert.equal(regular.setStatus.mock.callCount(), 0);
+
+  const fullscreenGate = Promise.withResolvers<void>();
+  const fullscreen = startExtension(
+    {},
+    { tuiMode: "fullscreen", replies: [{ text: "Rust parser port", wait: fullscreenGate.promise }] },
+  );
+  const fullscreenRun = fullscreen.commands.get("auto-name")?.handler("", fullscreen.ctx);
+  assert.equal(fullscreen.document.children.length, 1);
+  assert.deepEqual(
+    fullscreen.document.render(40).map((line) => line.trim()),
+    ["", "auto-name", "Naming session…"],
+  );
+  assert.equal(fullscreen.setStatus.mock.callCount(), 0);
+  fullscreenGate.resolve();
+  await fullscreenRun;
+  assert.equal(fullscreen.document.children.length, 0);
+  assert.equal(fullscreen.widgets.has("session-name"), false);
+  assert.equal(fullscreen.state.name, "Rust parser port");
+  assert.equal(fullscreen.setStatus.mock.callCount(), 0);
+});
+
+test("/auto-name clears progress on error, empty result, and replaced-session abort", async () => {
+  const errored = startExtension({ fallbackToHeuristic: false }, { replies: [{ error: new Error("offline") }] });
+  await errored.commands.get("auto-name")?.handler("", errored.ctx);
+  assert.equal(errored.widgets.has("session-name"), false);
+
+  const empty = startExtension({ fallbackToHeuristic: false }, { replies: [{ text: "   " }] });
+  await empty.commands.get("auto-name")?.handler("", empty.ctx);
+  assert.equal(empty.widgets.has("session-name"), false);
+
+  const abortGate = Promise.withResolvers<void>();
+  const aborted = startExtension({}, { replies: [{ text: "Ignored", wait: abortGate.promise }] });
+  const abortedRun = aborted.commands.get("auto-name")?.handler("", aborted.ctx);
+  assert.deepEqual(aborted.widgets.get("session-name"), ["auto-name", "Naming session…", ""]);
+  aborted.ctx.ui.setWidget = () => {
+    throw new Error("session replaced");
+  };
+  aborted.handlers.get("session_start")?.({ type: "session_start", reason: "new" }, aborted.ctx);
+  abortGate.resolve();
+  await abortedRun;
+});
+
+test("automatic initial and renameAfterTurns naming never show the progress widget", async () => {
+  const initialGate = Promise.withResolvers<void>();
+  const renameGate = Promise.withResolvers<void>();
+  const auto = startExtension(
+    { renameAfterTurns: 2 },
+    {
+      replies: [
+        { text: "Initial title", wait: initialGate.promise },
+        { text: "Better title", wait: renameGate.promise },
+      ],
+    },
+  );
+  auto.prompt("hi");
+  assert.equal(auto.widgets.has("session-name"), false);
+  assert.equal(auto.setStatus.mock.callCount(), 0);
+  initialGate.resolve();
+  await flush();
+  assert.equal(auto.state.name, "Initial title");
+  assert.equal(auto.widgets.has("session-name"), false);
+
+  auto.prompt("Now fix the parser");
+  assert.equal(auto.widgets.has("session-name"), false);
+  assert.equal(auto.setStatus.mock.callCount(), 0);
+  renameGate.resolve();
+  await flush();
+  assert.equal(auto.state.name, "Better title");
+  assert.equal(auto.widgets.has("session-name"), false);
+  assert.equal(auto.setStatus.mock.callCount(), 0);
 });
 
 test("respects custom prompt, maxInputChars and fallbackToHeuristic false", async () => {

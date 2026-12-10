@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `/auto-name` shows a temporary in-view progress block (`auto-name` / `Naming session…`) while the title request runs and clears it when the request finishes.
+
+### Changed
+
+- **Breaking:** Renamed the `/session-name` command to `/auto-name`.
+
 ## [0.1.0] - 2026-12-10
 
 ### Added
