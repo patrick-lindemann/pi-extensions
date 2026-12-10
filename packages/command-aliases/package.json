@@ -1,0 +1,50 @@
+{
+  "name": "@patrick-lindemann/pi-aliases",
+  "version": "0.1.1",
+  "description": "Configurable aliases for Pi slash commands, including built-in commands",
+  "license": "MIT",
+  "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
+  "homepage": "https://github.com/patrick-lindemann/pi-aliases#readme",
+  "bugs": {
+    "url": "https://github.com/patrick-lindemann/pi-aliases/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/patrick-lindemann/pi-aliases.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "files": [
+    "src",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "check": "tsc && biome check",
+    "format": "biome check --write",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "extension",
+    "aliases",
+    "slash-commands",
+    "commands"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2"
+  }
+}
