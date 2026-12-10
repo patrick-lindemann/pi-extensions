@@ -1,0 +1,59 @@
+{
+  "name": "@patrick-lindemann/pi-usage",
+  "version": "0.3.1",
+  "description": "Subscription usage and balances in pi's status line and a /usage panel for Codex, Claude, Antigravity, Grok, OpenCode, GLM, Kimi, MiniMax, Copilot, DeepSeek, OpenRouter, Moonshot and xAI",
+  "license": "MIT",
+  "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
+  "homepage": "https://github.com/patrick-lindemann/pi-usage#readme",
+  "bugs": {
+    "url": "https://github.com/patrick-lindemann/pi-usage/issues"
+  },
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/patrick-lindemann/pi-usage.git"
+  },
+  "files": [
+    "src",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "check": "tsc && biome check",
+    "format": "biome check --write",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "extension",
+    "usage",
+    "quota",
+    "rate-limits",
+    "subscription",
+    "balances",
+    "statusline"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ],
+    "image": "https://raw.githubusercontent.com/patrick-lindemann/pi-usage/main/docs/screenshot.png"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@types/color-name": "^2.0.0",
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "color-name": "^2.1.1"
+  }
+}

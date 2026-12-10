@@ -1,0 +1,315 @@
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isEnabled, loadConfig, resolveDisplay, type UsageConfig } from "./config/config.ts";
+import { createPanel, filterGroups, type PanelEntry, renderPlain } from "./panel.ts";
+import { type ProviderContext, type ResolvedProvider, resolveProvider } from "./providers/index.ts";
+import { formatSpeed, SpeedTracker } from "./speed.ts";
+import { formatQuota } from "./status.ts";
+import type { Snapshot } from "./usage.ts";
+
+/**
+ * Keys of the extension's entries in Pi's shared status line. They are public: footer extensions place the entries by
+ * key. The shared prefix keeps both entries next to each other in Pi's alphabetical order, speed first.
+ */
+export const statusKeys = { speed: "pi-usage.tps", usage: "pi-usage.usage" } as const;
+
+/** Shortest time between two live speed updates, so that the number stays readable while it streams. */
+const speedUpdateMs = 250;
+
+/** A provider that `/usage` can show, with the model whose credentials it reads. */
+interface Target {
+  ctx: ProviderContext;
+  resolved: ResolvedProvider;
+}
+
+/**
+ * Orders the `/usage` tabs.
+ * @param targets The providers in model registry order, with the active one first if there is one.
+ * @param order Pi provider IDs or family IDs from `providerOrder`.
+ * @param pinFirst Whether the first target is the provider of the active model, which stays first.
+ * @returns The listed providers in list order, then the others in their order.
+ */
+export function orderTargets<T extends { ctx: Pick<ProviderContext, "model">; resolved: ResolvedProvider }>(
+  targets: readonly T[],
+  order: readonly string[],
+  pinFirst: boolean,
+): T[] {
+  const rank = (target: T) => {
+    const index = order.findIndex(
+      (id) =>
+        id === target.ctx.model?.provider || id === target.resolved.provider.id || id === target.resolved.cacheKey,
+    );
+    return index < 0 ? order.length : index;
+  };
+  // Array.prototype.sort is stable, so unlisted providers keep their registry order.
+  const sort = (list: readonly T[]) => [...list].sort((a, b) => rank(a) - rank(b));
+  return pinFirst ? [...targets.slice(0, 1), ...sort(targets.slice(1))] : sort(targets);
+}
+
+/**
+ * Reads the first line of an error, so that the panel stays one line per error. Process errors add their output below.
+ * @param error The rejection reason.
+ * @returns The first non-empty line of the message.
+ */
+function _readMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message
+      .split(/\r?\n/u)
+      .find((line) => line.trim())
+      ?.trim() ?? "Unknown error"
+  );
+}
+
+/**
+ * Registers the usage display and the `/usage` command with Pi.
+ * @param pi Pi's API for session hooks, status text and commands.
+ * @returns Nothing. Quota fetching starts when the session starts.
+ */
+export function registerExtension(pi: ExtensionAPI): void {
+  /** Undefined before the first session starts. */
+  let config: UsageConfig | undefined;
+  /** The session whose status line shows the usage of its active model. Undefined after it shuts down. */
+  let statusCtx: ExtensionContext | undefined;
+  let lastSpeedUpdate = 0;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  // Argument completion receives no context, so it reads the registry of the current session.
+  let modelRegistry: ExtensionContext["modelRegistry"] | undefined;
+  const snapshots = new Map<string, Snapshot>();
+  /** Why the last refresh of a provider failed, shown in `/usage` with the last good snapshot. */
+  const errors = new Map<string, string>();
+  const pending = new Map<string, Promise<void>>();
+  const speed = new SpeedTracker();
+
+  /** Resolves a Pi provider ID, or returns undefined when the provider is unsupported or turned off. */
+  function _resolve(id: string | undefined): ResolvedProvider | undefined {
+    if (!config) {
+      return undefined;
+    }
+    const resolved = resolveProvider(id, config.providers);
+    return resolved && id && isEnabled(config, id, resolved.provider.id) ? resolved : undefined;
+  }
+
+  /**
+   * Fetches the usage of a provider and updates the status. It never rejects.
+   * @param force Starts a new fetch even if one is running. The newest fetch wins, and an older one that ends later
+   *   is ignored.
+   */
+  async function _refresh(ctx: ProviderContext, force = false): Promise<void> {
+    // A context of an ended session throws on every read, so the refresh stops before it reads one.
+    if (!statusCtx) {
+      return;
+    }
+    const resolved = _resolve(ctx.model?.provider);
+    if (!resolved) {
+      return;
+    }
+    const key = resolved.cacheKey;
+    const current = pending.get(key);
+    if (current && !force) {
+      return current;
+    }
+    const update: Promise<void> = resolved.provider
+      .fetchUsage(ctx, resolved.endpoints)
+      .then(
+        (snapshot) => {
+          if (pending.get(key) !== update) {
+            return;
+          }
+          if (snapshot) {
+            snapshots.set(key, snapshot);
+            errors.delete(key);
+          } else {
+            errors.set(key, "No credentials or no usage data. Check the login of this provider.");
+          }
+        },
+        (error: unknown) => {
+          // An endpoint failure must not interrupt the model run or clear the last good result.
+          if (pending.get(key) === update) {
+            errors.set(key, _readMessage(error));
+          }
+        },
+      )
+      .finally(() => {
+        if (pending.get(key) === update) {
+          pending.delete(key);
+        }
+        _updateStatus();
+      });
+    pending.set(key, update);
+    return update;
+  }
+
+  /** Formats the usage of the active model, or returns undefined when its provider has none. */
+  function _formatActive(ctx: ExtensionContext): string | undefined {
+    const id = ctx.model?.provider;
+    const resolved = _resolve(id);
+    return resolved && id && config
+      ? formatQuota(
+          snapshots.get(resolved.cacheKey),
+          resolved.provider.windows,
+          resolveDisplay(config, id, resolved.provider.id),
+          ctx.ui.theme,
+        )
+      : undefined;
+  }
+
+  /** Shows the usage of the active model, or removes the entry when its provider has none. */
+  function _updateStatus(): void {
+    if (statusCtx?.hasUI) {
+      statusCtx.ui.setStatus(statusKeys.usage, _formatActive(statusCtx));
+    }
+  }
+
+  /** Shows the measured speed, or removes the entry when it is turned off or not measured yet. */
+  function _updateSpeed(): void {
+    if (!statusCtx?.hasUI) {
+      return;
+    }
+    const value = config?.tokenSpeed ? speed.readSpeed() : undefined;
+    statusCtx.ui.setStatus(
+      statusKeys.speed,
+      value === undefined ? undefined : statusCtx.ui.theme.fg("dim", formatSpeed(value)),
+    );
+  }
+
+  /** Lists every provider that Pi has models for, one per cache key, with the active one first. */
+  function _listTargets(ctx: ExtensionCommandContext): Target[] {
+    const targets = new Map<string, Target>();
+    const active = _resolve(ctx.model?.provider);
+    if (active) {
+      targets.set(active.cacheKey, { ctx, resolved: active });
+    }
+    for (const model of ctx.modelRegistry.getAvailable()) {
+      const resolved = _resolve(model.provider);
+      if (resolved && !targets.has(resolved.cacheKey)) {
+        targets.set(resolved.cacheKey, { ctx: { model, modelRegistry: ctx.modelRegistry }, resolved });
+      }
+    }
+    return orderTargets([...targets.values()], config?.providerOrder ?? [], active !== undefined);
+  }
+
+  function _createEntry(target: Target, config: UsageConfig): PanelEntry {
+    const key = target.resolved.cacheKey;
+    const providerId = target.ctx.model?.provider ?? target.resolved.provider.id;
+    const display = resolveDisplay(config, providerId, target.resolved.provider.id);
+    const snapshot = snapshots.get(key);
+    return {
+      name: target.resolved.provider.name,
+      providerId,
+      snapshot: snapshot && filterGroups(snapshot, display.groups ?? target.resolved.provider.groups),
+      loading: pending.has(key),
+      error: errors.get(key),
+      display,
+    };
+  }
+
+  pi.on("session_start", async (_event, ctx) => {
+    const loaded = await loadConfig();
+    config = loaded;
+    modelRegistry = ctx.modelRegistry;
+    statusCtx = ctx;
+    _updateStatus();
+    _updateSpeed();
+    // The timer starts before the first fetch, so that a shutdown during the fetch also clears it. Pi waits for this
+    // handler, so the fetch runs in the background.
+    if (loaded.refreshIntervalSeconds > 0) {
+      timer = setInterval(() => void _refresh(ctx), loaded.refreshIntervalSeconds * 1000);
+      timer.unref();
+    }
+    void _refresh(ctx);
+  });
+  pi.on("model_select", (_event, ctx) => {
+    statusCtx = ctx;
+    // The cached usage of the new provider shows at once. Pi waits for this handler before it switches the model, so
+    // the refresh runs in the background.
+    _updateStatus();
+    void _refresh(ctx, true);
+  });
+  pi.on("agent_settled", (_event, ctx) => void _refresh(ctx));
+  pi.on("message_update", (event) => {
+    if (!config?.tokenSpeed || event.message.role !== "assistant" || !speed.update(event.assistantMessageEvent)) {
+      return;
+    }
+    const now = performance.now();
+    if (now - lastSpeedUpdate >= speedUpdateMs) {
+      lastSpeedUpdate = now;
+      _updateSpeed();
+    }
+  });
+  pi.on("message_end", (event) => {
+    if (config?.tokenSpeed && event.message.role === "assistant") {
+      speed.finish(event.message.usage?.output);
+      _updateSpeed();
+    }
+  });
+  pi.on("session_shutdown", () => {
+    if (timer) {
+      clearInterval(timer);
+    }
+    timer = undefined;
+    modelRegistry = undefined;
+    statusCtx = undefined;
+  });
+  pi.registerCommand("usage", {
+    description: "Show subscription usage and balances. Switch providers with Tab, or name one: `/usage <provider>`",
+    getArgumentCompletions: (prefix) => {
+      const ids = new Set<string>();
+      for (const model of modelRegistry?.getAvailable() ?? []) {
+        if (_resolve(model.provider)) {
+          ids.add(model.provider);
+        }
+      }
+      const items = [...ids].filter((id) => id.startsWith(prefix)).map((id) => ({ value: id, label: id }));
+      return items.length ? items : null;
+    },
+    handler: async (args, ctx) => {
+      const query = args.trim();
+      const targets = _listTargets(ctx);
+      const start = query
+        ? targets.findIndex(
+            ({ ctx: target, resolved }) => query === target.model?.provider || query === resolved.provider.id,
+          )
+        : 0;
+      if (!targets.length || start < 0) {
+        ctx.ui.notify(
+          query ? `No provider with usage data matches "${query}".` : "No configured provider reports usage.",
+          "warning",
+        );
+        return;
+      }
+      const loaded = config;
+      if (!loaded) {
+        return;
+      }
+      const readEntries = () => targets.map((target) => _createEntry(target, loaded));
+      if (ctx.mode === "tui") {
+        await ctx.ui.custom<void>((tui, theme, keybindings, done) =>
+          createPanel(
+            targets.length,
+            start,
+            readEntries,
+            (index) => {
+              void _refresh((targets[index] as Target).ctx, true).then(() => tui.requestRender());
+              tui.requestRender();
+            },
+            theme,
+            keybindings,
+            done,
+          ),
+        );
+        return;
+      }
+      // Without the panel there are no tabs, so the plain output lists the selected provider, or all without a query.
+      const selected = query ? [start] : targets.map((_target, index) => index);
+      await Promise.all(selected.map((index) => _refresh((targets[index] as Target).ctx, true)));
+      const entries = readEntries();
+      ctx.ui.notify(
+        renderPlain(
+          selected.map((index) => entries[index] as PanelEntry),
+          200,
+        ).join("\n"),
+        "info",
+      );
+    },
+  });
+}
