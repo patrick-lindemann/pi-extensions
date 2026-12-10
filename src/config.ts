@@ -12,60 +12,153 @@ export interface ModeDisplay {
   color: string;
 }
 
-/** Settings of `plan.json`, with defaults for every missing or invalid value. */
-export interface PlanConfig {
-  /** Keyboard shortcut in pi keybinding syntax, or false to disable the shortcut. */
-  shortcut: string | false;
-  /** Whether to show the mode entry in the footer. */
-  footer: boolean;
-  plan: ModeDisplay;
-  build: ModeDisplay;
+/** Footer display settings, or false to hide the footer entry in both modes. */
+export type DisplayConfig =
+  | false
+  | {
+      build: ModeDisplay;
+      plan: ModeDisplay;
+    };
+
+/** OS sandbox settings for plan mode. */
+export interface SandboxConfig {
+  /** Whether to run bash in the OS sandbox when one is available. */
+  enabled: boolean;
+  /** Whether sandboxed bash may use the network. */
+  allowNetwork: boolean;
+  /** Directories that plan mode may write to, besides the OS temp directory. `~` and relative paths are allowed. */
+  writable: string[];
 }
 
-export const defaultConfig: PlanConfig = {
-  shortcut: "ctrl+shift+m",
-  footer: true,
-  plan: { format: "⏸ plan", color: "warning" },
+/** Tool, command, and prompt rules for plan mode. */
+export interface RulesConfig {
+  /** Tool names that plan mode blocks. */
+  blockedTools: string[];
+  /** Text that blocks a bash command when the command contains it. */
+  blockedCommands: string[];
+  /** Instructions for the model in plan mode, or null for the built-in text. Supports `{writable}`. */
+  prompt: string | null;
+}
+
+/** Settings of `plan.json`, with defaults for every missing or invalid value. */
+export interface Config {
+  /** Keyboard shortcut in pi keybinding syntax, or false to disable the shortcut. */
+  shortcut: string | false;
+  /** Mode of a session that has no stored mode. */
+  defaultMode: "build" | "plan";
+  sandbox: SandboxConfig;
+  rules: RulesConfig;
+  display: DisplayConfig;
+}
+
+const defaultDisplay: Exclude<DisplayConfig, false> = {
   build: { format: "▶ build", color: "none" },
+  plan: { format: "⏸ plan", color: "warning" },
+};
+
+export const defaultConfig: Config = {
+  shortcut: "ctrl+shift+m",
+  defaultMode: "build",
+  sandbox: {
+    enabled: true,
+    allowNetwork: true,
+    writable: ["/tmp", "~/.cache", "~/Library/Caches", "~/.npm"],
+  },
+  rules: {
+    blockedTools: [],
+    blockedCommands: [],
+    prompt: null,
+  },
+  display: defaultDisplay,
 };
 
 /**
- * Reads the optional configuration file synchronously without creating or modifying it.
- * @param path Path to the JSON file. Defaults to `plan.json` in pi's agent directory.
- * @returns Validated settings, falling back to defaults for missing files, invalid JSON, or invalid fields.
+ * Reads optional configuration files synchronously and merges them in order.
+ * Missing files (`ENOENT`) are skipped without warnings.
+ * @param paths Paths to JSON files, from lowest to highest precedence. Defaults to `<agent-dir>/plan.json`.
+ * @returns Validated settings and one warning for each unreadable, invalid, or unknown entry.
  */
-export function loadConfig(path = join(getAgentDir(), "plan.json")): PlanConfig {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch {
-    return defaultConfig;
+export function loadConfig(paths: readonly string[] = [join(getAgentDir(), "plan.json")]): {
+  config: Config;
+  warnings: string[];
+} {
+  let config = defaultConfig;
+  const warnings: string[] = [];
+  for (const path of paths) {
+    let text: string;
+    try {
+      text = readFileSync(path, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        continue;
+      }
+      warnings.push(`Cannot read ${path}: ${(error as Error).message}.`);
+      continue;
+    }
+    let value: unknown;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      warnings.push(`${path} is not valid JSON.`);
+      continue;
+    }
+    const parsed = parseConfig(value, config);
+    config = parsed.config;
+    warnings.push(...parsed.warnings);
   }
-  try {
-    return parseConfig(JSON.parse(text));
-  } catch {
-    return defaultConfig;
-  }
+  return { config, warnings };
 }
 
 /**
- * Validates parsed configuration JSON against the defaults.
+ * Validates parsed configuration JSON and merges it over `base`.
  * @param value Parsed JSON value.
- * @returns Validated settings with defaults for any missing or invalid keys.
+ * @param base Fallback settings for omitted or invalid fields. Defaults to `defaultConfig`.
+ * @returns Validated settings and warnings for any invalid or unknown keys.
  */
-export function parseConfig(value: unknown): PlanConfig {
-  const source = _readRecord(value);
+export function parseConfig(value: unknown, base: Config = defaultConfig): { config: Config; warnings: string[] } {
+  const warnings: string[] = [];
+  const source = _readRecord(value, "The configuration", warnings);
   if (!source) {
-    return defaultConfig;
+    return { config: base, warnings };
   }
-  const shortcut = _readShortcut(source.shortcut);
-  const footer = typeof source.footer === "boolean" ? source.footer : defaultConfig.footer;
-  return {
-    shortcut,
-    footer,
-    plan: _readMode(source.plan, defaultConfig.plan),
-    build: _readMode(source.build, defaultConfig.build),
+  _warnUnknown(
+    source,
+    ["$schema", "shortcut", "defaultMode", "sandbox", "rules", "display"],
+    "the configuration",
+    warnings,
+  );
+
+  const sandbox = _readRecord(source.sandbox, "`sandbox`", warnings);
+  if (sandbox) {
+    _warnUnknown(sandbox, ["enabled", "allowNetwork", "writable"], "`sandbox`", warnings);
+  }
+
+  const rules = _readRecord(source.rules, "`rules`", warnings);
+  if (rules) {
+    _warnUnknown(rules, ["blockedTools", "blockedCommands", "prompt"], "`rules`", warnings);
+  }
+
+  const config: Config = {
+    shortcut: _readShortcut(source.shortcut, base.shortcut, warnings),
+    defaultMode: _readDefaultMode(source.defaultMode, base.defaultMode, warnings),
+    sandbox: {
+      enabled: _readBoolean(sandbox?.enabled, base.sandbox.enabled, "`sandbox.enabled`", warnings),
+      allowNetwork: _readBoolean(sandbox?.allowNetwork, base.sandbox.allowNetwork, "`sandbox.allowNetwork`", warnings),
+      writable: _readStrings(sandbox?.writable, base.sandbox.writable, "`sandbox.writable`", warnings),
+    },
+    rules: {
+      blockedTools: _readStrings(rules?.blockedTools, base.rules.blockedTools, "`rules.blockedTools`", warnings),
+      blockedCommands: _readStrings(
+        rules?.blockedCommands,
+        base.rules.blockedCommands,
+        "`rules.blockedCommands`",
+        warnings,
+      ),
+      prompt: _readPrompt(rules?.prompt, base.rules.prompt, warnings),
+    },
+    display: _readDisplay(source.display, base.display, warnings),
   };
+  return { config, warnings };
 }
 
 /**
@@ -75,15 +168,11 @@ export function parseConfig(value: unknown): PlanConfig {
  * @param theme Pi's color formatter.
  * @returns Colored status text, or undefined when the footer entry is hidden.
  */
-export function formatStatus(
-  config: PlanConfig,
-  plan: boolean,
-  theme: Pick<Theme, "fg" | "style">,
-): string | undefined {
-  if (!config.footer) {
+export function formatStatus(config: Config, plan: boolean, theme: Pick<Theme, "fg" | "style">): string | undefined {
+  if (config.display === false) {
     return undefined;
   }
-  const mode = plan ? config.plan : config.build;
+  const mode = plan ? config.display.plan : config.display.build;
   if (mode.format === false) {
     return undefined;
   }
@@ -122,32 +211,130 @@ export function applyColor(
   }
 }
 
-function _readRecord(value: unknown): Record<string, unknown> | undefined {
+function _readRecord(value: unknown, where: string, warnings: string[]): Record<string, unknown> | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
   if (value && typeof value === "object" && !Array.isArray(value)) {
     return value as Record<string, unknown>;
   }
+  warnings.push(`${where} must be an object.`);
   return undefined;
 }
 
-function _readShortcut(value: unknown): string | false {
+function _warnUnknown(source: Record<string, unknown>, known: readonly string[], where: string, warnings: string[]) {
+  for (const key of Object.keys(source)) {
+    if (!known.includes(key)) {
+      warnings.push(`Unknown setting "${key}" in ${where}.`);
+    }
+  }
+}
+
+function _readBoolean(value: unknown, fallback: boolean, where: string, warnings: string[]): boolean {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value === "boolean") {
+    return value;
+  }
+  warnings.push(`${where} must be a boolean.`);
+  return fallback;
+}
+
+function _readStrings(value: unknown, fallback: string[], where: string, warnings: string[]): string[] {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (!Array.isArray(value)) {
+    warnings.push(`${where} must be a list of strings.`);
+    return fallback;
+  }
+  return value.filter((item): item is string => {
+    if (typeof item === "string" && item.trim() !== "") {
+      return true;
+    }
+    warnings.push(`${where} has an invalid entry ${JSON.stringify(item)}.`);
+    return false;
+  });
+}
+
+function _readShortcut(value: unknown, fallback: string | false, warnings: string[]): string | false {
+  if (value === undefined) {
+    return fallback;
+  }
   if (value === false) {
     return false;
   }
   if (typeof value === "string" && value.trim() !== "") {
     return value.trim();
   }
-  return defaultConfig.shortcut;
+  warnings.push("`shortcut` must be a non-empty string or false.");
+  return fallback;
 }
 
-function _readMode(value: unknown, fallback: ModeDisplay): ModeDisplay {
-  const source = _readRecord(value);
+function _readDefaultMode(value: unknown, fallback: "build" | "plan", warnings: string[]): "build" | "plan" {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (value === "build" || value === "plan") {
+    return value;
+  }
+  warnings.push('`defaultMode` must be "build" or "plan".');
+  return fallback;
+}
+
+function _readPrompt(value: unknown, fallback: string | null, warnings: string[]): string | null {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (value === null || typeof value === "string") {
+    return value;
+  }
+  warnings.push("`rules.prompt` must be a string or null.");
+  return fallback;
+}
+
+function _readDisplay(value: unknown, base: DisplayConfig, warnings: string[]): DisplayConfig {
+  if (value === undefined) {
+    return base;
+  }
+  if (value === false) {
+    return false;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    warnings.push("`display` must be an object or false.");
+    return base;
+  }
+  const source = value as Record<string, unknown>;
+  _warnUnknown(source, ["build", "plan"], "`display`", warnings);
+  const fallback = base === false ? defaultDisplay : base;
+  return {
+    build: _readMode(source.build, fallback.build, "`display.build`", warnings),
+    plan: _readMode(source.plan, fallback.plan, "`display.plan`", warnings),
+  };
+}
+
+function _readMode(value: unknown, fallback: ModeDisplay, where: string, warnings: string[]): ModeDisplay {
+  const source = _readRecord(value, where, warnings);
   if (!source) {
     return fallback;
   }
+  _warnUnknown(source, ["format", "color"], where, warnings);
   let format = fallback.format;
-  if (source.format === false || typeof source.format === "string") {
-    format = source.format;
+  if (source.format !== undefined) {
+    if (source.format === false || typeof source.format === "string") {
+      format = source.format;
+    } else {
+      warnings.push(`${where}.format must be a string or false.`);
+    }
   }
-  const color = typeof source.color === "string" && source.color.trim() !== "" ? source.color.trim() : fallback.color;
+  let color = fallback.color;
+  if (source.color !== undefined) {
+    if (typeof source.color === "string" && source.color.trim() !== "") {
+      color = source.color.trim();
+    } else {
+      warnings.push(`${where}.color must be a non-empty string.`);
+    }
+  }
   return { format, color };
 }

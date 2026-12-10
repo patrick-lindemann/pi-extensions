@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 import { applyColor, defaultConfig, formatStatus, loadConfig, parseConfig } from "../src/config.ts";
-import { isReadOnlyCommand, registerExtension } from "../src/extension.ts";
+import { registerExtension } from "../src/extension.ts";
 
 function makeTheme(validColors = new Set(["dim", "warning", "accent", "success"])) {
   return {
@@ -20,11 +20,28 @@ function makeTheme(validColors = new Set(["dim", "warning", "accent", "success"]
   };
 }
 
-function setupExtension({ config, planFlag = false, branch = [], hasUI = true, confirmResult = false } = {}) {
+function setupExtension({
+  config,
+  projectConfig,
+  trusted = true,
+  planFlag = false,
+  branch = [],
+  hasUI = true,
+  sandbox = "seatbelt",
+} = {}) {
   const dir = mkdtempSync(join(tmpdir(), "pi-plan-test-"));
   const configPath = join(dir, "plan.json");
+  let cwd = "/project";
   if (config !== undefined) {
     writeFileSync(configPath, typeof config === "string" ? config : JSON.stringify(config));
+  }
+  if (projectConfig !== undefined) {
+    cwd = join(dir, "project");
+    mkdirSync(join(cwd, ".pi"), { recursive: true });
+    writeFileSync(
+      join(cwd, ".pi", "plan.json"),
+      typeof projectConfig === "string" ? projectConfig : JSON.stringify(projectConfig),
+    );
   }
 
   const handlers = new Map();
@@ -35,7 +52,6 @@ function setupExtension({ config, planFlag = false, branch = [], hasUI = true, c
   const appendEntry = mock.fn((customType, data) => {
     branch.push({ type: "custom", customType, data });
   });
-  const confirm = mock.fn(async () => confirmResult);
   const notify = mock.fn();
   const theme = makeTheme();
   const ctx = {
@@ -43,9 +59,10 @@ function setupExtension({ config, planFlag = false, branch = [], hasUI = true, c
     ui: {
       theme,
       setStatus: (key, text) => statuses.push([key, text]),
-      confirm,
       notify,
     },
+    cwd,
+    isProjectTrusted: () => trusted,
     sessionManager: {
       getBranch: () => branch,
     },
@@ -60,7 +77,7 @@ function setupExtension({ config, planFlag = false, branch = [], hasUI = true, c
       registerShortcut: (key, options) => shortcuts.set(key, options),
       appendEntry,
     },
-    configPath,
+    { configPath, detectSandbox: () => sandbox },
   );
 
   return {
@@ -71,41 +88,88 @@ function setupExtension({ config, planFlag = false, branch = [], hasUI = true, c
     shortcuts,
     statuses,
     appendEntry,
-    confirm,
     notify,
     emit: (name, event = {}) => handlers.get(name)(event, ctx),
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   };
 }
 
-test("loadConfig falls back to defaults for missing or invalid files and merges valid fields", () => {
+test("loadConfig returns defaults without warnings for missing files, merges files, and warns on bad input", () => {
   const dir = mkdtempSync(join(tmpdir(), "pi-plan-cfg-"));
   try {
-    assert.deepEqual(loadConfig(join(dir, "missing.json")), defaultConfig);
+    assert.deepEqual(loadConfig([join(dir, "missing.json")]), { config: defaultConfig, warnings: [] });
 
     const invalid = join(dir, "invalid.json");
     writeFileSync(invalid, "{not json");
-    assert.deepEqual(loadConfig(invalid), defaultConfig);
+    const badJson = loadConfig([invalid]);
+    assert.deepEqual(badJson.config, defaultConfig);
+    assert.equal(badJson.warnings.length, 1);
+    assert.match(badJson.warnings[0], /not valid JSON/);
 
-    const valid = join(dir, "plan.json");
+    const globalPath = join(dir, "global.json");
     writeFileSync(
-      valid,
+      globalPath,
       JSON.stringify({
+        $schema: "https://example.com/plan.schema.json",
         shortcut: "ctrl+n",
-        footer: false,
-        plan: { format: "PLAN", color: "#3b82f6" },
-        build: { format: false },
+        defaultMode: "plan",
+        sandbox: { allowNetwork: false, writable: ["./a", 3] },
+        rules: { prompt: "Plan only." },
+        display: { build: { format: false }, plan: { format: "PLAN", color: "#3b82f6" } },
       }),
     );
-    assert.deepEqual(loadConfig(valid), {
+    const loadedGlobal = loadConfig([globalPath]);
+    assert.deepEqual(loadedGlobal.config, {
       shortcut: "ctrl+n",
-      footer: false,
-      plan: { format: "PLAN", color: "#3b82f6" },
-      build: { format: false, color: "none" },
+      defaultMode: "plan",
+      sandbox: {
+        ...defaultConfig.sandbox,
+        allowNetwork: false,
+        writable: ["./a"],
+      },
+      rules: {
+        ...defaultConfig.rules,
+        prompt: "Plan only.",
+      },
+      display: {
+        build: { format: false, color: "none" },
+        plan: { format: "PLAN", color: "#3b82f6" },
+      },
     });
+    assert.equal(loadedGlobal.warnings.length, 1);
+    assert.match(loadedGlobal.warnings[0], /sandbox\.writable/);
 
-    assert.equal(parseConfig({ shortcut: false }).shortcut, false);
-    assert.equal(parseConfig({ shortcut: "  " }).shortcut, "ctrl+shift+m");
+    // Project file merges objects key-by-key and replaces arrays.
+    const projectPath = join(dir, "project.json");
+    writeFileSync(
+      projectPath,
+      JSON.stringify({
+        sandbox: { writable: ["./plans"] },
+        rules: { blockedTools: ["subagent"] },
+        display: false,
+        extra: 1,
+      }),
+    );
+    const merged = loadConfig([globalPath, projectPath]);
+    assert.equal(merged.config.sandbox.allowNetwork, false);
+    assert.deepEqual(merged.config.sandbox.writable, ["./plans"]);
+    assert.deepEqual(merged.config.rules.blockedTools, ["subagent"]);
+    assert.equal(merged.config.display, false);
+    assert.ok(merged.warnings.some((w) => w.includes('Unknown setting "extra"')));
+
+    const badFields = parseConfig({
+      defaultMode: "other",
+      shortcut: "  ",
+      sandbox: { writable: "x" },
+      rules: { prompt: 42 },
+    });
+    assert.equal(badFields.config.defaultMode, "build");
+    assert.equal(badFields.config.shortcut, "ctrl+shift+m");
+    assert.deepEqual(badFields.config.sandbox.writable, defaultConfig.sandbox.writable);
+    assert.equal(badFields.config.rules.prompt, null);
+    assert.equal(badFields.warnings.length, 4);
+
+    assert.equal(parseConfig({ shortcut: false }).config.shortcut, false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -121,34 +185,15 @@ test("applyColor and formatStatus handle none, theme colors, hex, CSS names, unk
 
   assert.equal(formatStatus(defaultConfig, false, theme), "<dim>▶ build</dim>");
   assert.equal(formatStatus(defaultConfig, true, theme), "<warning>⏸ plan</warning>");
-  assert.equal(formatStatus({ ...defaultConfig, footer: false }, true, theme), undefined);
-  assert.equal(formatStatus({ ...defaultConfig, build: { format: false, color: "none" } }, false, theme), undefined);
-});
-
-test("isReadOnlyCommand allows read-only pipelines and rejects write commands or syntax", () => {
-  for (const cmd of [
-    "ls -la",
-    "cat README.md | head -n 5",
-    "rg foo src && git status",
-    "git log --oneline -n 5",
-    "find src -name '*.ts'",
-  ]) {
-    assert.equal(isReadOnlyCommand(cmd), true, cmd);
-  }
-
-  for (const cmd of [
-    "touch planprobe.txt",
-    "rm -rf tmp",
-    "git commit -m 'msg'",
-    "echo hi > out.txt",
-    "sed -i '' 's/a/b/' file.txt",
-    "echo $(touch x)",
-    "echo `touch x`",
-    "find . -name '*.tmp' -delete",
-    "find . -exec rm {} +",
-  ]) {
-    assert.equal(isReadOnlyCommand(cmd), false, cmd);
-  }
+  assert.equal(formatStatus({ ...defaultConfig, display: false }, true, theme), undefined);
+  assert.equal(
+    formatStatus(
+      { ...defaultConfig, display: { ...defaultConfig.display, build: { format: false, color: "none" } } },
+      false,
+      theme,
+    ),
+    undefined,
+  );
 });
 
 test("extension registers default ctrl+shift+m shortcut and respects shortcut: false or custom key", () => {
@@ -249,43 +294,147 @@ test("--plan flag starts in plan mode even when branch persisted build mode", as
   }
 });
 
-test("tool_call allows read-only tools, confirms mutating tools in UI, and blocks when denied or headless", async () => {
-  const denied = setupExtension({ planFlag: true, hasUI: true, confirmResult: false });
+test("plan mode runs bash in the sandbox without prompts and limits write and edit to writable directories", async () => {
+  const run = setupExtension({ planFlag: true, config: { sandbox: { writable: ["/usr"] } } });
   try {
-    await denied.emit("session_start");
-    assert.equal(await denied.emit("tool_call", { toolName: "read", input: { path: "a.ts" } }), undefined);
-    assert.equal(await denied.emit("tool_call", { toolName: "bash", input: { command: "git status" } }), undefined);
-
-    const blocked = await denied.emit("tool_call", { toolName: "write", input: { path: "a.ts" } });
-    assert.equal(denied.confirm.mock.callCount(), 1);
-    assert.equal(blocked.block, true);
-    assert.match(blocked.reason, /build mode/);
-  } finally {
-    denied.cleanup();
-  }
-
-  const allowed = setupExtension({ planFlag: true, hasUI: true, confirmResult: true });
-  try {
-    await allowed.emit("session_start");
-    assert.equal(
-      await allowed.emit("tool_call", { toolName: "bash", input: { command: "touch planprobe.txt" } }),
-      undefined,
+    await run.emit("session_start");
+    const bash = { toolName: "bash", input: { command: "touch planprobe.txt" } };
+    assert.equal(await run.emit("tool_call", bash), undefined);
+    assert.match(
+      bash.input.command,
+      /^exec sandbox-exec -p '.*\(subpath "\/usr"\).*' "\$\{BASH:-bash\}" -c 'touch planprobe.txt'$/,
     );
-    assert.equal(allowed.confirm.mock.callCount(), 1);
+    assert.doesNotMatch(bash.input.command, /network-outbound/);
+
+    assert.equal(await run.emit("tool_call", { toolName: "read", input: { path: "a.ts" } }), undefined);
+    assert.equal(await run.emit("tool_call", { toolName: "write", input: { path: "/usr/plan.md" } }), undefined);
+    for (const input of [{ path: "a.ts" }, { path: "/usr/../etc/hosts" }, { path: "/usrfoo/a.ts" }]) {
+      const blocked = await run.emit("tool_call", { toolName: "edit", input });
+      assert.equal(blocked.block, true, input.path);
+      assert.match(blocked.reason, /build mode/);
+    }
+
+    const sections = {};
+    await run.emit("before_agent_start", { systemPromptOptions: { sections } });
+    assert.match(sections["plan-mode"], /OS sandbox/);
+    assert.match(sections["plan-mode"], /\/usr/);
+    assert.equal(run.notify.mock.callCount(), 0);
   } finally {
-    allowed.cleanup();
+    run.cleanup();
   }
 
-  const headless = setupExtension({ planFlag: true, hasUI: false });
+  const build = setupExtension();
   try {
-    await headless.emit("session_start");
-    const blocked = await headless.emit("tool_call", {
-      toolName: "bash",
-      input: { command: "touch planprobe.txt" },
-    });
-    assert.equal(headless.confirm.mock.callCount(), 0);
-    assert.equal(blocked.block, true);
+    await build.emit("session_start");
+    const bash = { toolName: "bash", input: { command: "touch planprobe.txt" } };
+    assert.equal(await build.emit("tool_call", bash), undefined);
+    assert.equal(bash.input.command, "touch planprobe.txt");
+    assert.equal(await build.emit("tool_call", { toolName: "write", input: { path: "a.ts" } }), undefined);
   } finally {
-    headless.cleanup();
+    build.cleanup();
+  }
+});
+
+test("plan config blocks tools and commands, cuts the network, replaces the prompt, and sets the default mode", async () => {
+  const run = setupExtension({
+    config: {
+      defaultMode: "plan",
+      sandbox: { allowNetwork: false, writable: ["/usr"] },
+      rules: {
+        blockedTools: ["subagent"],
+        blockedCommands: ["git push"],
+        prompt: "Custom plan. Writable: {writable}",
+      },
+    },
+  });
+  try {
+    await run.emit("session_start");
+    assert.deepEqual(run.statuses.at(-1), ["mode", "<warning>⏸ plan</warning>"]);
+
+    const tool = await run.emit("tool_call", { toolName: "subagent", input: {} });
+    assert.match(tool.reason, /subagent tool is blocked/);
+    const command = await run.emit("tool_call", { toolName: "bash", input: { command: "git push origin x" } });
+    assert.match(command.reason, /"git push"/);
+
+    const bash = { toolName: "bash", input: { command: "ls" } };
+    assert.equal(await run.emit("tool_call", bash), undefined);
+    assert.match(bash.input.command, /\(deny network-outbound \(remote ip\)\)/);
+
+    const sections = {};
+    await run.emit("before_agent_start", { systemPromptOptions: { sections } });
+    assert.match(sections["plan-mode"], /^Custom plan\. Writable: .*\/usr/);
+
+    await run.commands.get("mode").handler("build", run.ctx);
+    assert.equal(await run.emit("tool_call", { toolName: "subagent", input: {} }), undefined);
+  } finally {
+    run.cleanup();
+  }
+});
+
+test("project config overrides global config when trusted and config warnings notify at session_start", async () => {
+  const trusted = setupExtension({
+    config: { defaultMode: "plan", sandbox: { allowNetwork: false }, bogus: true },
+    projectConfig: { rules: { blockedTools: ["subagent"] } },
+  });
+  try {
+    await trusted.emit("session_start");
+    assert.equal(trusted.notify.mock.callCount(), 1);
+    assert.equal(trusted.notify.mock.calls[0].arguments[1], "warning");
+    assert.match(trusted.notify.mock.calls[0].arguments[0], /^pi-plan: Unknown setting "bogus"/);
+
+    const tool = await trusted.emit("tool_call", { toolName: "subagent", input: {} });
+    assert.match(tool.reason, /subagent tool is blocked/);
+    const bash = { toolName: "bash", input: { command: "ls" } };
+    await trusted.emit("tool_call", bash);
+    assert.match(bash.input.command, /\(deny network-outbound \(remote ip\)\)/);
+  } finally {
+    trusted.cleanup();
+  }
+
+  const untrusted = setupExtension({
+    trusted: false,
+    planFlag: true,
+    projectConfig: { rules: { blockedTools: ["subagent"] } },
+  });
+  try {
+    await untrusted.emit("session_start");
+    assert.equal(await untrusted.emit("tool_call", { toolName: "subagent", input: {} }), undefined);
+  } finally {
+    untrusted.cleanup();
+  }
+});
+
+test("without a sandbox, plan mode leaves bash unchanged, says so in the prompt, and warns once unless disabled", async () => {
+  const run = setupExtension({ sandbox: null });
+  try {
+    await run.emit("session_start");
+    assert.equal(run.notify.mock.callCount(), 0);
+
+    await run.commands.get("mode").handler("plan", run.ctx);
+    await run.commands.get("mode").handler("build", run.ctx);
+    await run.commands.get("mode").handler("plan", run.ctx);
+    assert.equal(run.notify.mock.callCount(), 1);
+    assert.match(run.notify.mock.calls[0].arguments[0], /no OS sandbox/);
+
+    const bash = { toolName: "bash", input: { command: "touch planprobe.txt" } };
+    assert.equal(await run.emit("tool_call", bash), undefined);
+    assert.equal(bash.input.command, "touch planprobe.txt");
+
+    const sections = {};
+    await run.emit("before_agent_start", { systemPromptOptions: { sections } });
+    assert.match(sections["plan-mode"], /not sandboxed/);
+  } finally {
+    run.cleanup();
+  }
+
+  const quiet = setupExtension({ sandbox: null, planFlag: true, config: { sandbox: { enabled: false } } });
+  try {
+    await quiet.emit("session_start");
+    const bash = { toolName: "bash", input: { command: "ls" } };
+    await quiet.emit("tool_call", bash);
+    assert.equal(bash.input.command, "ls");
+    assert.equal(quiet.notify.mock.callCount(), 0);
+  } finally {
+    quiet.cleanup();
   }
 });
