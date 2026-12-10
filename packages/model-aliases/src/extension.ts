@@ -147,9 +147,9 @@ function applyDefaultAlias(
 }
 
 /**
- * Registers the aliases as virtual models, the `/aliases` command and the hooks that give subagents an
- * alias and tell the main session about the aliases. Reads `model-aliases.json` from Pi's agent
- * directory once, when the extension loads.
+ * Registers the aliases as virtual models, the `/model-aliases` command and the hooks that give
+ * subagents an alias and tell the main session about the aliases. Reads `model-aliases.json` from
+ * Pi's agent directory once, when the extension loads.
  */
 export function registerExtension(pi: ExtensionAPI, paths?: string | readonly string[]): void {
   const { config, warnings } = loadConfig(paths);
@@ -181,39 +181,87 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
     });
   }
 
-  pi.registerCommand("aliases", {
-    description: "Apply a model alias preset: /aliases <preset>, /aliases auto, or /aliases to show",
+  const SUBCOMMANDS = ["show", "list", "use"] as const;
+
+  function showActivePreset(ctx: ExtensionContext): void {
+    const provider = ctx.model?.provider;
+    const selected = selectPreset(config, applied, provider);
+    if (!selected) {
+      ctx.ui.notify(`No preset for provider "${provider}". Presets: ${[...config.presets.keys()].join(", ")}`, "info");
+      return;
+    }
+    const lines = config.aliases.map((alias) => {
+      const target = findTarget(config, selected.id, alias);
+      return `  ${alias}: ${target ? formatTarget(target) : "session's model (no preset sets this alias)"}`;
+    });
+    const source = applied === undefined ? `default for ${provider}` : "applied";
+    ctx.ui.notify([`Preset ${selected.id} (${source})`, ...lines].join("\n"), "info");
+  }
+
+  function listPresets(ctx: ExtensionContext): void {
+    if (config.presets.size === 0) {
+      ctx.ui.notify("No presets configured.", "info");
+      return;
+    }
+    const selected = selectPreset(config, applied, ctx.model?.provider);
+    const lines = [...config.presets.keys()].map((id) => {
+      const marker = selected?.id === id ? " (active)" : "";
+      const summary = config.aliases
+        .map((alias) => {
+          const target = findTarget(config, id, alias);
+          return `${alias}=${target ? formatTarget(target) : "session"}`;
+        })
+        .join(", ");
+      return `  ${id}${marker}: ${summary}`;
+    });
+    ctx.ui.notify(["Presets:", ...lines].join("\n"), "info");
+  }
+
+  pi.registerCommand("model-aliases", {
+    description: "Inspect or switch model alias presets: /model-aliases [show | list | use <preset|auto>]",
     getArgumentCompletions: (prefix) => {
+      const trimmed = prefix.trimStart();
+      if (!trimmed.includes(" ")) {
+        const items = SUBCOMMANDS.filter((sub) => sub.startsWith(trimmed)).map((sub) => ({ value: sub, label: sub }));
+        return items.length > 0 ? items : null;
+      }
+      const match = /^use\s+(\S*)$/.exec(trimmed);
+      if (!match) {
+        return null;
+      }
+      const query = match[1];
       const items = [AUTO, ...config.presets.keys()]
-        .filter((id) => id.startsWith(prefix.trim()))
-        .map((id) => ({ value: id, label: id }));
+        .filter((id) => id.startsWith(query))
+        .map((id) => ({ value: `use ${id}`, label: id }));
       return items.length > 0 ? items : null;
     },
     handler: async (args, ctx) => {
-      const id = args.trim();
-      if (id !== "" && id !== AUTO && !config.presets.has(id)) {
-        ctx.ui.notify(`Unknown preset "${id}". Presets: ${[...config.presets.keys()].join(", ")}`, "error");
+      const trimmed = args.trim();
+      if (trimmed === "" || trimmed === "show") {
+        showActivePreset(ctx);
         return;
       }
-      if (id !== "") {
+      if (trimmed === "list") {
+        listPresets(ctx);
+        return;
+      }
+      const [sub, ...rest] = trimmed.split(/\s+/);
+      if (sub === "use") {
+        const id = rest.join(" ");
+        if (!id) {
+          ctx.ui.notify("Usage: /model-aliases use <preset|auto>", "error");
+          return;
+        }
+        if (id !== AUTO && !config.presets.has(id)) {
+          ctx.ui.notify(`Unknown preset "${id}". Presets: ${[...config.presets.keys()].join(", ")}`, "error");
+          return;
+        }
         applied = id === AUTO ? undefined : id;
         pi.appendEntry(PRESET_ENTRY, applied === undefined ? {} : { preset: applied });
-      }
-      const provider = ctx.model?.provider;
-      const selected = selectPreset(config, applied, provider);
-      if (!selected) {
-        ctx.ui.notify(
-          `No preset for provider "${provider}". Presets: ${[...config.presets.keys()].join(", ")}`,
-          "info",
-        );
+        showActivePreset(ctx);
         return;
       }
-      const lines = config.aliases.map((alias) => {
-        const target = findTarget(config, selected.id, alias);
-        return `  ${alias}: ${target ? formatTarget(target) : "session's model (no preset sets this alias)"}`;
-      });
-      const source = applied === undefined ? `default for ${provider}` : "applied";
-      ctx.ui.notify([`Preset ${selected.id} (${source})`, ...lines].join("\n"), "info");
+      ctx.ui.notify(`Unknown subcommand "${sub}". Usage: /model-aliases [show | list | use <preset|auto>]`, "error");
     },
   });
 

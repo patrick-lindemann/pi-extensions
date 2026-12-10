@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
+### Added
+
+- `/model-aliases list` lists all configured presets and their alias targets.
+
+### Changed
+
+- **Breaking:** Renamed `/aliases` to `/model-aliases` with explicit subcommands: `show` (default), `list`, and `use <preset|auto>`.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added
@@ -41,6 +51,7 @@
 - Tell the orchestrator in its system prompt which tiers exist and which model each uses, so that it picks a tier for `Agent` and workflow `agent()` calls.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/model-aliases
+[0.4.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.4.0/packages/model-aliases
 [0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.3.0/packages/model-aliases
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.2.0/packages/model-aliases
 [0.1.1]: https://github.com/patrick-lindemann/pi-subagent-tiers/compare/v0.1.0...v0.1.1

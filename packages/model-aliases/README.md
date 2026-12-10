@@ -11,7 +11,7 @@ Define provider-aware model aliases (`alias/fast`, `alias/balanced`, `alias/stro
 
 - Registers each alias as a virtual Pi model (`alias/<name>`) that works with `/model`, `--model`, subagents, and extensions.
 - Maps each session provider to a preset through `providerPresets`, with preset inheritance (`extends`) and mixed providers inside one preset.
-- Adds `/aliases` to inspect active mappings, switch presets for the current session, or return to automatic selection (`/aliases auto`).
+- Adds `/model-aliases` to inspect active mappings, list presets, switch presets for the current session, or return to automatic selection (`/model-aliases use auto`).
 - Integrates with [pi-subagents](https://github.com/tintinweb/pi-subagents) through call parameters, agent frontmatter (`alias:`), `defaultAlias`, and an optional system prompt note.
 - Merges project-level `.pi/model-aliases.json` overrides over global `~/.pi/agent/model-aliases.json` settings.
 - Checks configured targets against the model catalog at startup and keeps tool follow-ups and retries on the same model so prompt caches and thinking signatures stay valid.
@@ -20,13 +20,14 @@ Define provider-aware model aliases (`alias/fast`, `alias/balanced`, `alias/stro
 
 Use `alias/<name>` anywhere Pi or a compatible extension accepts a model, including `--model alias/balanced` and `/model`.
 
-Run `/aliases` to see the active preset and the resolved model and effort for each alias. Pass a preset name to override the provider default for the current session, or return to automatic selection:
+Run `/model-aliases` to see the active preset and the resolved model and effort for each alias. Use subcommands to list presets, override the provider default for the current session, or return to automatic selection:
 
 | Command | Effect |
 | --- | --- |
-| `/aliases` | Show the preset in effect and each alias target |
-| `/aliases <preset>` | Apply `<preset>` for this session (autocompletes preset names) |
-| `/aliases auto` | Clear the session override and use `providerPresets` again |
+| `/model-aliases` or `/model-aliases show` | Show the preset in effect and each alias target |
+| `/model-aliases list` | List all configured presets and their alias targets |
+| `/model-aliases use <preset>` | Apply `<preset>` for this session (autocompletes preset names) |
+| `/model-aliases use auto` | Clear the session override and use `providerPresets` again |
 
 Pi saves the applied preset in the session file, so it persists across `/model`, `/reload`, resume, and fork.
 
@@ -144,7 +145,7 @@ Each preset object can inherit from another preset and define targets for any su
 
 When a request uses `alias/<name>`, Pi looks for a target in this order:
 
-1. The active preset (from `/aliases <preset>`, else `providerPresets[<session-provider>]`, else `providerPresets.default`).
+1. The active preset (from `/model-aliases use <preset>`, else `providerPresets[<session-provider>]`, else `providerPresets.default`).
 2. Parent presets listed via `extends`.
 3. The preset named by `providerPresets.default`.
 

@@ -1,7 +1,7 @@
 import { statSync, utimesSync } from "node:fs";
 import type { Api, AssistantMessage, Context, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ThemeColor } from "@earendil-works/pi-coding-agent";
-import { type Component, Container, parseColor, Text, type TUI } from "@earendil-works/pi-tui";
+import { type Component, Container, parseColor, Spacer, Text, type TUI } from "@earendil-works/pi-tui";
 import { type DisplayConfig, defaultConfig, loadConfig } from "./config.ts";
 import { buildRecapContext, hasMeaningfulActivity, type RecapContext } from "./context.ts";
 
@@ -64,7 +64,6 @@ export function clearRecap(ctx: ExtensionContext): void {
     return;
   }
   ctx.ui.setWidget(RECAP_KEY, undefined);
-  ctx.ui.setStatus(RECAP_KEY, undefined);
 }
 
 /**
@@ -74,8 +73,12 @@ export function clearRecap(ctx: ExtensionContext): void {
 export function showRecap(ctx: ExtensionContext, recap: string, display: DisplayConfig = defaultConfig.display): void {
   const header = applyColor(ctx, ctx.ui.theme.bold(display.header), display.headerColor, "accent");
   const body = applyColor(ctx, recap, display.bodyColor, "dim");
-  if (display.placement === "aboveEditor" || display.placement === "belowEditor") {
-    ctx.ui.setWidget(RECAP_KEY, [header, body], { placement: display.placement });
+  if (display.placement === "aboveEditor") {
+    ctx.ui.setWidget(RECAP_KEY, [header, body, ""], { placement: "aboveEditor" });
+    return;
+  }
+  if (display.placement === "belowEditor") {
+    ctx.ui.setWidget(RECAP_KEY, [header, body], { placement: "belowEditor" });
     return;
   }
   const tui = findTui(ctx);
@@ -84,10 +87,11 @@ export function showRecap(ctx: ExtensionContext, recap: string, display: Display
   const useTranscript =
     document instanceof Container && (display.placement === "transcript" || tui?.mode === "fullscreen");
   if (!useTranscript) {
-    ctx.ui.setWidget(RECAP_KEY, [header, body], { placement: "aboveEditor" });
+    ctx.ui.setWidget(RECAP_KEY, [header, body, ""], { placement: "aboveEditor" });
     return;
   }
   const content = new Container();
+  content.addChild(new Spacer(1));
   content.addChild(new Text(header, 1, 0));
   content.addChild(new Text(body, 1, 0));
   const transcriptRecap: Component = {
@@ -254,6 +258,9 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     const branch = ctx.sessionManager.getBranch();
     const recapContext = buildRecapContext(projection.entries, branch, config.context);
     if (recapContext.messages.length === 0 && !recapContext.broaderContext) {
+      if (reason === "manual") {
+        showRecap(ctx, "Nothing to recap yet — no messages in this session.", config.display);
+      }
       return;
     }
     const fingerprint = JSON.stringify(recapContext);
@@ -277,8 +284,9 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     const controller = new AbortController();
     activeController = controller;
     const showStatus = config.display.showStatus && (reason === "manual" || reason === "idle");
+    let shown = false;
     if (showStatus) {
-      ctx.ui.setStatus(RECAP_KEY, ctx.ui.theme.fg("dim", "✦ drafting recap…"));
+      showRecap(ctx, "Drafting recap…", config.display);
     }
     try {
       const recap = await generateRecap(recapContext, ctx, controller.signal);
@@ -302,6 +310,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
         saveRecap(ctx, recap);
       }
       showRecap(ctx, recap.text, config.display);
+      shown = true;
     } catch (error) {
       if (!controller.signal.aborted) {
         ctx.ui.notify(`pi-session-recap: ${(error as Error).message}`, "error");
@@ -309,8 +318,8 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     } finally {
       if (activeController === controller) {
         activeController = undefined;
-        if (showStatus) {
-          ctx.ui.setStatus(RECAP_KEY, undefined);
+        if (showStatus && !shown && !controller.signal.aborted) {
+          clearRecap(ctx);
         }
       }
     }

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
+### Added
+
+- `/command-aliases` command with `list` (default), `set [--project] <alias> <target>`, and `delete [--project] <alias>` subcommands, tab completion, and immediate live expansion updates.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
@@ -31,6 +37,7 @@
 - Run slash commands, including built-in commands, through aliases set in `~/.pi/agent/command-aliases.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/command-aliases
+[0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-command-aliases@0.3.0/packages/command-aliases
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-command-aliases@0.2.0/packages/command-aliases
 [0.1.2]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-command-aliases@0.1.2/packages/command-aliases
 [0.1.1]: https://github.com/patrick-lindemann/pi-aliases/compare/v0.1.0...v0.1.1
