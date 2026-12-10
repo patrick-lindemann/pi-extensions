@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Show `Drafting recap…` in the recap view instead of Pi's footer status line during manual and idle recaps.
+- Default `display.header` is `"recap"` instead of `"✦ recap"`.
+- Add vertical spacing around recaps in the transcript and above the editor.
+- `/recap` on an empty session shows `Nothing to recap yet — no messages in this session.` instead of staying silent.
+
 ## [0.1.0] - 2026-12-10
 
 ### Added
