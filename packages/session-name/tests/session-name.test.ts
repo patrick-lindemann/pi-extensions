@@ -102,28 +102,62 @@ test("heuristicTitle takes the first line and truncates it", () => {
 });
 
 test("loadConfig returns the defaults for a missing file", () => {
-  const { config, errors } = loadConfig(join(tmpdir(), "pi-session-name-missing", "none.json"));
+  const { config, warnings } = loadConfig(join(tmpdir(), "pi-session-name-missing", "none.json"));
   assert.deepEqual(config, defaultConfig);
-  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings, []);
 });
 
-test("loadConfig reads valid keys and reports invalid ones", () => {
-  const valid = loadConfig(writeConfig({ model: "alias/fast", maxWords: 4, maxLength: 40, notify: false }));
-  assert.deepEqual(valid.config, { model: "alias/fast", maxWords: 4, maxLength: 40, notify: false });
-  assert.deepEqual(valid.errors, []);
+test("loadConfig reads valid keys and reports invalid or unknown ones", () => {
+  const valid = loadConfig(
+    writeConfig({
+      $schema: "https://example.com/s.json",
+      model: "alias/fast",
+      maxWords: 4,
+      maxLength: 40,
+      maxInputChars: 500,
+      notify: false,
+      fallbackToHeuristic: false,
+      renameAfterTurns: 2,
+      prompt: "Title in {maxWords} words",
+    }),
+  );
+  assert.deepEqual(valid.config, {
+    model: "alias/fast",
+    maxWords: 4,
+    maxLength: 40,
+    maxInputChars: 500,
+    notify: false,
+    fallbackToHeuristic: false,
+    renameAfterTurns: 2,
+    prompt: "Title in {maxWords} words",
+  });
+  assert.deepEqual(valid.warnings, []);
 
-  const invalid = loadConfig(writeConfig({ model: "fast", maxWords: 0, maxLength: 2.5, notify: "yes" }));
+  const invalid = loadConfig(
+    writeConfig({
+      model: "fast",
+      maxWords: 0,
+      maxLength: 2.5,
+      maxInputChars: -1,
+      notify: "yes",
+      fallbackToHeuristic: 1,
+      renameAfterTurns: -1,
+      prompt: "   ",
+      extra: true,
+    }),
+  );
   assert.deepEqual(invalid.config, defaultConfig);
-  assert.equal(invalid.errors.length, 4);
+  assert.equal(invalid.warnings.length, 9);
 
-  assert.match(loadConfig(writeConfig("{")).errors[0], /invalid JSON/);
-  assert.match(loadConfig(writeConfig([])).errors[0], /JSON object/);
+  assert.match(loadConfig(writeConfig("{")).warnings[0], /invalid JSON/);
+  assert.match(loadConfig(writeConfig([])).warnings[0], /JSON object/);
 });
 
-test("reports config errors at session start", () => {
+test("reports config warnings at session start", () => {
   const { notify } = startExtension({ maxWords: -1 });
   assert.equal(notify.mock.callCount(), 1);
   assert.match(notify.mock.calls[0].arguments[0], /^pi-session-name: "maxWords"/);
+  assert.equal(notify.mock.calls[0].arguments[1], "warning");
 });
 
 test("names the session once from the first prompt with the configured model", async () => {
@@ -252,4 +286,39 @@ test("/session-name names the session again from the first user message", async 
   await commands.get("session-name")?.handler("", ctx);
   assert.equal(requests[0].context.messages[0].content, "Port the parser to Rust");
   assert.equal(state.name, "Rust parser port");
+});
+
+test("respects custom prompt, maxInputChars and fallbackToHeuristic false", async () => {
+  const { prompt, requests, state } = startExtension(
+    { prompt: "Use at most {maxWords} words", maxWords: 3, maxInputChars: 8, fallbackToHeuristic: false },
+    { replies: [{ error: new Error("offline") }] },
+  );
+  prompt("Port the parser to Rust");
+  await flush();
+  assert.equal(requests[0].context.systemPrompt, "Use at most 3 words");
+  assert.equal(requests[0].context.messages[0].content, "Port the");
+  assert.equal(state.name, undefined);
+});
+
+test("renameAfterTurns renames once unless the user set a custom name", async () => {
+  const auto = startExtension(
+    { renameAfterTurns: 2 },
+    { replies: [{ text: "Initial title" }, { text: "Better title" }] },
+  );
+  auto.prompt("hi");
+  await flush();
+  assert.equal(auto.state.name, "Initial title");
+  auto.prompt("Now fix the parser");
+  await flush();
+  assert.equal(auto.requests.length, 2);
+  assert.equal(auto.state.name, "Better title");
+
+  const manual = startExtension({ renameAfterTurns: 2 }, { replies: [{ text: "Initial title" }, { text: "Ignored" }] });
+  manual.prompt("hi");
+  await flush();
+  manual.state.name = "Manual name";
+  manual.prompt("Now fix the parser");
+  await flush();
+  assert.equal(manual.requests.length, 1);
+  assert.equal(manual.state.name, "Manual name");
 });

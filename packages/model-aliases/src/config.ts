@@ -9,64 +9,166 @@ export const AUTO = "auto";
 const DEFAULT_ALIASES = ["fast", "balanced", "strong"];
 const DEFAULT_PROVIDER = "default";
 const NAME = /^[a-z0-9][a-z0-9._-]*$/i;
+const MISSING_BEHAVIORS = ["session", "error"] as const;
+const KNOWN_TOP_KEYS = new Set([
+  "$schema",
+  "aliases",
+  "defaultAlias",
+  "prompt",
+  "onMissingAlias",
+  "checkCatalogOnStart",
+  "presets",
+  "providerPresets",
+  "providers",
+]);
+const KNOWN_TARGET_KEYS = new Set(["provider", "model", "effort"]);
+const KNOWN_ALIAS_OBJ_KEYS = new Set(["name", "description"]);
 
 export type Effort = (typeof EFFORTS)[number];
+export type MissingAliasBehavior = (typeof MISSING_BEHAVIORS)[number];
 export type Target = { provider: string; id: string; effort?: Effort };
 export type Preset = Map<string, Target>;
 export type Config = {
   aliases: string[];
+  aliasDescriptions: Map<string, string>;
   defaultAlias?: string;
+  prompt: boolean | string;
+  onMissingAlias: MissingAliasBehavior;
+  checkCatalogOnStart: boolean;
   presets: Map<string, Preset>;
   providerPresets: Map<string, string>;
+};
+
+export const defaultConfig: Config = {
+  aliases: DEFAULT_ALIASES,
+  aliasDescriptions: new Map(),
+  prompt: true,
+  onMissingAlias: "session",
+  checkCatalogOnStart: true,
+  presets: new Map(),
+  providerPresets: new Map(),
 };
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * Reads `model-aliases.json` from Pi's agent directory.
- *
- * The file holds `aliases` (optional list of alias names), `defaultAlias` (optional), `presets` and
- * `providerPresets`. A preset maps each alias to `{ "provider": "<provider>", "model": "<model id>", "effort"?: "<level>" }`
- * and may name another preset in `extends` to copy its aliases first. `providerPresets` maps an
- * session provider, or `default`, to a preset ID.
- * A missing file yields the default alias names and no presets. Invalid entries are skipped and
- * reported in `errors`. Aliases without a model are reported by `findGaps`.
- */
-export function loadConfig(): { config: Config; errors: string[] } {
-  const path = join(getAgentDir(), "model-aliases.json");
-  const config: Config = { aliases: DEFAULT_ALIASES, presets: new Map(), providerPresets: new Map() };
-  const errors: string[] = [];
-  let raw: string;
-  try {
-    raw = readFileSync(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      errors.push(`cannot read ${path}: ${(error as Error).message}`);
+function defaultPaths(cwd = process.cwd()): string[] {
+  return [join(getAgentDir(), "model-aliases.json"), join(cwd, ".pi", "model-aliases.json")];
+}
+
+function mergeRawConfigs(files: Record<string, unknown>[]): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  for (const data of files) {
+    for (const [key, value] of Object.entries(data)) {
+      if (key === "providerPresets" && isObject(merged.providerPresets) && isObject(value)) {
+        merged.providerPresets = { ...merged.providerPresets, ...value };
+      } else if (key === "presets" && isObject(merged.presets) && isObject(value)) {
+        const nextPresets: Record<string, unknown> = { ...merged.presets };
+        for (const [presetId, presetVal] of Object.entries(value)) {
+          const prev = nextPresets[presetId];
+          nextPresets[presetId] = isObject(prev) && isObject(presetVal) ? { ...prev, ...presetVal } : presetVal;
+        }
+        merged.presets = nextPresets;
+      } else {
+        merged[key] = value;
+      }
     }
-    return { config, errors };
   }
-  let data: unknown;
-  try {
-    data = JSON.parse(raw);
-  } catch (error) {
-    errors.push(`invalid JSON in ${path}: ${(error as Error).message}`);
-    return { config, errors };
+  return merged;
+}
+
+/**
+ * Reads `model-aliases.json` from Pi's agent directory and merges `.pi/model-aliases.json` if present.
+ *
+ * A missing file yields `defaultConfig`. Invalid entries and unknown keys are skipped and reported
+ * in `warnings`. Aliases without a model are reported by `findGaps`.
+ */
+export function loadConfig(paths: string | readonly string[] = defaultPaths()): {
+  config: Config;
+  warnings: string[];
+} {
+  const config: Config = {
+    aliases: [...DEFAULT_ALIASES],
+    aliasDescriptions: new Map(),
+    prompt: true,
+    onMissingAlias: "session",
+    checkCatalogOnStart: true,
+    presets: new Map(),
+    providerPresets: new Map(),
+  };
+  const warnings: string[] = [];
+  const fileList = typeof paths === "string" ? [paths] : paths;
+  const loadedObjects: Record<string, unknown>[] = [];
+
+  for (const path of fileList) {
+    let raw: string;
+    try {
+      raw = readFileSync(path, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        warnings.push(`cannot read ${path}: ${(error as Error).message}`);
+      }
+      continue;
+    }
+    let data: unknown;
+    try {
+      data = JSON.parse(raw);
+    } catch (error) {
+      warnings.push(`invalid JSON in ${path}: ${(error as Error).message}`);
+      continue;
+    }
+    if (!isObject(data)) {
+      warnings.push(`${path} must contain a JSON object`);
+      continue;
+    }
+    for (const key of Object.keys(data)) {
+      if (!KNOWN_TOP_KEYS.has(key)) {
+        warnings.push(`unknown setting ${JSON.stringify(key)} in ${path}`);
+      }
+    }
+    loadedObjects.push(data);
   }
-  if (!isObject(data)) {
-    errors.push(`${path} must contain a JSON object`);
-    return { config, errors };
+
+  if (loadedObjects.length === 0) {
+    return { config, warnings };
   }
+
+  const data = mergeRawConfigs(loadedObjects);
+
   if (data.providers !== undefined) {
-    errors.push(`"providers" is no longer read: move its tables to "presets" and map providers in "providerPresets"`);
+    warnings.push(`"providers" is no longer read: move its tables to "presets" and map providers in "providerPresets"`);
   }
 
   if (data.aliases !== undefined) {
-    const aliases = Array.isArray(data.aliases) ? data.aliases : [];
-    const valid = aliases.filter((alias): alias is string => typeof alias === "string" && NAME.test(alias));
-    if (valid.length === 0 || valid.length !== aliases.length) {
-      errors.push(`"aliases" must be a non-empty list of names made of letters, digits, ".", "-" and "_"`);
+    const rawList = Array.isArray(data.aliases) ? data.aliases : [];
+    const valid: string[] = [];
+    let hadInvalid = !Array.isArray(data.aliases);
+    for (const item of rawList) {
+      if (typeof item === "string" && NAME.test(item)) {
+        valid.push(item);
+      } else if (isObject(item) && typeof item.name === "string" && NAME.test(item.name)) {
+        for (const key of Object.keys(item)) {
+          if (!KNOWN_ALIAS_OBJ_KEYS.has(key)) {
+            warnings.push(`unknown setting ${JSON.stringify(key)} in aliases.${item.name}`);
+          }
+        }
+        valid.push(item.name);
+        if (item.description !== undefined) {
+          if (typeof item.description === "string" && item.description.trim() !== "") {
+            config.aliasDescriptions.set(item.name, item.description.trim());
+          } else {
+            warnings.push(`aliases.${item.name}.description must be a non-empty string`);
+          }
+        }
+      } else {
+        hadInvalid = true;
+      }
+    }
+    if (valid.length === 0 || hadInvalid) {
+      warnings.push(
+        `"aliases" must be a non-empty list of names (or { "name", "description" } objects) made of letters, digits, ".", "-" and "_"`,
+      );
     }
     if (valid.length > 0) {
       config.aliases = [...new Set(valid)];
@@ -77,12 +179,41 @@ export function loadConfig(): { config: Config; errors: string[] } {
     if (typeof data.defaultAlias === "string" && config.aliases.includes(data.defaultAlias)) {
       config.defaultAlias = data.defaultAlias;
     } else {
-      errors.push(`"defaultAlias" ${JSON.stringify(data.defaultAlias)} is not one of the aliases`);
+      warnings.push(`"defaultAlias" ${JSON.stringify(data.defaultAlias)} is not one of the aliases`);
+    }
+  }
+
+  if (data.prompt !== undefined) {
+    if (typeof data.prompt === "boolean" || (typeof data.prompt === "string" && data.prompt.trim() !== "")) {
+      config.prompt = data.prompt;
+    } else {
+      warnings.push(`"prompt" must be true, false or a non-empty string, not ${JSON.stringify(data.prompt)}`);
+    }
+  }
+
+  if (data.onMissingAlias !== undefined) {
+    if (
+      typeof data.onMissingAlias === "string" &&
+      MISSING_BEHAVIORS.includes(data.onMissingAlias as MissingAliasBehavior)
+    ) {
+      config.onMissingAlias = data.onMissingAlias as MissingAliasBehavior;
+    } else {
+      warnings.push(
+        `"onMissingAlias" must be one of ${MISSING_BEHAVIORS.join(", ")}, not ${JSON.stringify(data.onMissingAlias)}`,
+      );
+    }
+  }
+
+  if (data.checkCatalogOnStart !== undefined) {
+    if (typeof data.checkCatalogOnStart === "boolean") {
+      config.checkCatalogOnStart = data.checkCatalogOnStart;
+    } else {
+      warnings.push(`"checkCatalogOnStart" must be true or false, not ${JSON.stringify(data.checkCatalogOnStart)}`);
     }
   }
 
   if (data.presets !== undefined && !isObject(data.presets)) {
-    errors.push(`"presets" must be an object`);
+    warnings.push(`"presets" must be an object`);
   }
   const rawPresets = isObject(data.presets) ? data.presets : {};
   const invalid = new Set<string>();
@@ -95,7 +226,7 @@ export function loadConfig(): { config: Config; errors: string[] } {
       return config.presets.get(id);
     }
     const skip = (reason: string) => {
-      errors.push(`skipped preset ${JSON.stringify(id)}: ${reason}`);
+      warnings.push(`skipped preset ${JSON.stringify(id)}: ${reason}`);
       invalid.add(id);
       return undefined;
     };
@@ -133,12 +264,12 @@ export function loadConfig(): { config: Config; errors: string[] } {
       }
       const where = `presets.${id}.${alias}`;
       if (!config.aliases.includes(alias)) {
-        errors.push(`skipped ${where}: ${JSON.stringify(alias)} is not one of the aliases`);
+        warnings.push(`skipped ${where}: ${JSON.stringify(alias)} is not one of the aliases`);
         continue;
       }
-      const target = parseTarget(entry);
+      const target = parseTarget(entry, where, warnings);
       if (typeof target === "string") {
-        errors.push(`skipped ${where}: ${target}`);
+        warnings.push(`skipped ${where}: ${target}`);
         continue;
       }
       preset.set(alias, target);
@@ -151,21 +282,26 @@ export function loadConfig(): { config: Config; errors: string[] } {
   }
 
   if (data.providerPresets !== undefined && !isObject(data.providerPresets)) {
-    errors.push(`"providerPresets" must be an object`);
+    warnings.push(`"providerPresets" must be an object`);
   }
   for (const [provider, id] of Object.entries(isObject(data.providerPresets) ? data.providerPresets : {})) {
     if (typeof id === "string" && config.presets.has(id)) {
       config.providerPresets.set(provider, id);
     } else {
-      errors.push(`skipped providerPresets.${provider}: ${JSON.stringify(id)} is not a valid preset`);
+      warnings.push(`skipped providerPresets.${provider}: ${JSON.stringify(id)} is not a valid preset`);
     }
   }
-  return { config, errors };
+  return { config, warnings };
 }
 
-function parseTarget(entry: unknown): Target | string {
+function parseTarget(entry: unknown, where: string, warnings: string[]): Target | string {
   if (!isObject(entry)) {
     return `the value must be an object with "provider", "model" and an optional "effort"`;
+  }
+  for (const key of Object.keys(entry)) {
+    if (!KNOWN_TARGET_KEYS.has(key)) {
+      warnings.push(`unknown setting ${JSON.stringify(key)} in ${where}`);
+    }
   }
   const provider = typeof entry.provider === "string" ? entry.provider.trim() : "";
   const id = typeof entry.model === "string" ? entry.model.trim() : "";

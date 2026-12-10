@@ -1,10 +1,8 @@
 import type { KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
-import type { QuotaDisplay } from "./config/config.ts";
+import type { Display } from "./config/config.ts";
 import { applyColor, formatReset, selectColor } from "./status.ts";
 import { clampPercent, type Snapshot, type UsageWindow } from "./usage.ts";
-
-const barWidth = 30;
 
 /** What `/usage` shows for one provider. */
 export interface PanelEntry {
@@ -16,8 +14,8 @@ export interface PanelEntry {
   loading?: boolean;
   /** Why the last refresh failed. Shown with the last good snapshot, if there is one. */
   error?: string;
-  /** The provider's bar color, and the thresholds and colors from which bars warn. */
-  display?: Pick<QuotaDisplay, "barColor" | "quotaColors">;
+  /** The provider's bar color and width, and the thresholds and colors from which bars warn. */
+  display?: Pick<Display, "barColor" | "barWidth" | "colors">;
 }
 
 type PanelTheme = Pick<Theme, "fg" | "bold" | "style"> & Partial<Pick<Theme, "bg">>;
@@ -198,15 +196,15 @@ export function renderPlain(entries: readonly PanelEntry[], width: number): stri
 function _renderWindow(
   window: UsageWindow,
   theme: PanelTheme,
-  display: PanelEntry["display"] = { barColor: "success", quotaColors: false },
+  display: PanelEntry["display"] = { barColor: "success", barWidth: 30, colors: false },
 ): string[] {
   const used = Math.round(window.usedPercent);
-  const filled = Math.round((clampPercent(window.usedPercent) / 100) * barWidth);
+  const filled = Math.round((clampPercent(window.usedPercent) / 100) * display.barWidth);
   // A bar takes the warning colors of the status entry so that a near-full quota stands out in every provider color.
-  const color = selectColor(display.quotaColors, window.usedPercent, [display.barColor, "success"]);
-  const bar = applyColor(theme, "█".repeat(filled), ...color) + theme.fg("dim", "░".repeat(barWidth - filled));
+  const color = selectColor(display.colors, window.usedPercent, [display.barColor, "success"]);
+  const bar = applyColor(theme, "█".repeat(filled), ...color) + theme.fg("dim", "░".repeat(display.barWidth - filled));
   const lines = [window.label, `${bar}  ${used}% used`];
-  const reset = formatReset(window);
+  const reset = formatReset(window, "compact");
   if (window.resetAt && reset) {
     const at = new Date(window.resetAt).toLocaleString(undefined, {
       weekday: "short",

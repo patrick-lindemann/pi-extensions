@@ -6,7 +6,7 @@
 
 ### Added
 
-- Name a session automatically from its first prompt with the session's model or a model set in `~/.pi/agent/session-name.json`. If no model gives a title, the first line of the prompt becomes the name.
+- Name a session automatically from its first prompt with the session's model or a model set in `~/.pi/agent/session-name.json`, with options for `maxWords`, `maxLength`, `maxInputChars`, `notify`, `fallbackToHeuristic`, `renameAfterTurns` and `prompt`.
 - `/session-name` writes a new name from the first user message of the current branch.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/session-name

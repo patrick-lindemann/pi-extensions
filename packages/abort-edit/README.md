@@ -6,6 +6,24 @@ Thinking alone does not prevent recall. The extension leaves the turn alone afte
 
 The interrupted turn stays in Pi's session tree and can still appear in the editor's Up-arrow history. It is not sent with the next prompt, even if you quit and resume first.
 
+## Configure
+
+Create `~/.pi/agent/abort-edit.json`. All keys are optional:
+
+```json
+{
+  "rewindOnError": false,
+  "allowAfterPartialText": false
+}
+```
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `rewindOnError` | `false` | Also rewind when a run ends with an error before any tool call. |
+| `allowAfterPartialText` | `false` | Allow rewinding even after the assistant has streamed reply text. |
+
+Changes take effect on the next session start. Pi shows a warning at session start if the file has invalid or unknown settings.
+
 ## Install
 
 Requires Pi 1.6 or later.

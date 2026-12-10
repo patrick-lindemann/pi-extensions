@@ -60,8 +60,8 @@ pi install npm:@patrick-lindemann/pi-usage@0.3.1
 ```
 
 If you used `@patrick-lindemann/pi-usage-footer`, remove it first, because it
-replaces pi's footer and shows the usage a second time. `pi-usage` still reads `usage-footer.json` when `usage.json`
-does not exist.
+replaces pi's footer and shows the usage a second time. `pi-usage` reads only `usage.json`. It ignores the
+`usage-footer.json` of the old package.
 
 ## Usage
 
@@ -71,7 +71,7 @@ the stats, sorted by key. A footer extension can place each entry by its key:
 
 | Key | Text | Example |
 | --- | --- | --- |
-| `pi-usage.tps` | output speed of the last response, with `tokenSpeed` | `TPS58` |
+| `pi-usage.tps` | output speed of the last response, with `speed.enabled` | `TPS58` |
 | `pi-usage.usage` | usage of the active model | `16%/5h ↺3h 30%/F ↺4d` |
 
 The keys are part of the public interface. Their shared prefix keeps both entries
@@ -88,40 +88,71 @@ refresh, and `Esc` to close. A tab loads its usage when you open it.
 
 ## Configuration
 
-Create `~/.pi/agent/usage.json` to override the defaults:
+Create `~/.pi/agent/usage.json` to override the defaults. This example shows every key:
 
 ```json
 {
-  "barColor": "lightgray",
+  "refreshIntervalSeconds": 60,
   "providerOrder": ["claude-code", "openai-codex", "antigravity"],
-  "format": "{percent}%/{label} ↺{reset}",
-  "quotaColors": {
-    "normal": "lightgray",
-    "warning": { "at": 75, "color": "warning" },
-    "critical": { "at": 95, "color": "#ff5555" }
+  "speed": { "enabled": false, "format": "TPS{value}", "color": "dim" },
+  "display": {
+    "status": true,
+    "format": "{percent}%/{label} ↺{reset}",
+    "separator": " ",
+    "resetFormat": "compact",
+    "barWidth": 30,
+    "barColor": "success",
+    "pinActiveProvider": true,
+    "colors": {
+      "normal": "dim",
+      "warning": { "at": 80, "color": "warning" },
+      "critical": { "at": 90, "color": "error" }
+    }
   },
+  "windows": ["fiveHour", "weekly"],
   "providers": {
-    "opencode": { "barColor": "green", "windows": ["fiveHour", "weekly", "monthly"] },
-    "claude-code": { "barColor": "#d97757", "windows": ["fiveHour", "weekly", "fable"] },
-    "openai-codex": { "barColor": "#3b82f6" },
-    "antigravity": { "barColor": "gold", "groups": ["gemini", "claude"] },
-    "copilot": { "format": "{remaining}% left", "quotaColors": false },
+    "opencode": { "display": { "barColor": "green" }, "windows": ["fiveHour", "weekly", "monthly"] },
+    "claude-code": { "display": { "barColor": "#d97757" }, "windows": ["fiveHour", "weekly", "fable"] },
+    "antigravity": { "display": { "barColor": "gold" }, "groups": ["gemini", "claude"] },
+    "copilot": { "display": { "format": "{remaining}% left", "colors": false } },
     "deepseek": { "enabled": false },
     "my-provider": { "endpoints": "https://quota.example.com/usage" }
   }
 }
 ```
 
-### `tokenSpeed`
+At the start of a session, pi shows a warning for each unknown key and each invalid value of the file, with the key
+and the value it expects. An invalid value falls back to its default.
+
+### `speed`
 
 `true` shows the output speed of the last response as the status entry
-`pi-usage.tps`, for example `TPS58`. Large speeds are shortened like pi's token
-counts, for example `TPS1.2k`. While a response streams, the speed is an estimate
-from the streamed text. When it ends, the speed comes from the output tokens the
-provider reports, and stays until the next response. The clock starts at the
-first output, so waiting for the model does not count. Reasoning tokens that the
-provider counts but does not stream make the final speed too high. Default:
-`false`.
+`pi-usage.tps`, for example `TPS58`. `false` turns it off. An object sets the
+speed in detail: `enabled` turns it on, `format` is a template with `{value}` for
+the tokens per second, and `color` colors the entry like the colors below.
+Large speeds are shortened like pi's token counts, for example `TPS1.2k`. While a
+response streams, the speed is an estimate from the streamed text. When it ends,
+the speed comes from the output tokens the provider reports, and stays until the
+next response. The clock starts at the first output, so waiting for the model
+does not count. Reasoning tokens that the provider counts but does not stream
+make the final speed too high. Default: `false`.
+
+### `display`
+
+The status entry and the `/usage` bars take these settings, and each provider
+can override `format`, `separator`, `resetFormat`, `barColor` and `colors` in its
+own `display`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `status` | `true` | `false` hides the usage from the status line. `/usage` still works. |
+| `format` | `"{percent}%/{label} ↺{reset}"` | The template of one window. See `format` below. |
+| `separator` | `" "` | The text between two windows of the status entry. |
+| `resetFormat` | `"compact"` | How `{reset}` shows the reset time. See `format` below. |
+| `barWidth` | `30` | The width of the `/usage` bars in characters. |
+| `barColor` | `"success"` | The color of the `/usage` bars below the warning threshold. |
+| `pinActiveProvider` | `true` | `false` orders the `/usage` tabs by `providerOrder` alone, without the provider of the active model first. |
+| `colors` | see above | The colors of the quota text and bars by used share, or `false`. See `colors` below. |
 
 ### `refreshIntervalSeconds`
 
@@ -159,24 +190,32 @@ A template rendered once per displayed window:
 | `{percent}` | used percent, rounded | `42` |
 | `{remaining}` | 100 minus used percent | `58` |
 | `{label}` | short window label: `5h`, `D`, `W`, `M`, `F` (Fable) | `5h` |
-| `{reset}` | time until reset: `1h12m`, `3d4h` | `1h12m` |
+| `{reset}` | time until reset, in the `resetFormat` | `1h12m` |
+
+`resetFormat` sets the text of `{reset}`:
+
+| Value | Example | Meaning |
+| --- | --- | --- |
+| `compact` | `1h12m`, `3d4h` | The time until the reset. |
+| `clock` | `15:30`, `Mon 15:30` | The local time of the reset. It names the weekday when the reset is more than a day away. |
+| `both` | `1h12m (15:30)` | Both. |
 
 When the reset time is unknown, `{reset}` together with any decoration directly
 before it (like `↺`) is removed. Default: `"{percent}%/{label} ↺{reset}"`.
 
-### `quotaColors`
+### `colors`
 
 By default, quota text uses `dim` below 80% used, `warning` from 80%, and
-`error` from 90%. Set `quotaColors` to `false` for plain quota text. Use Pi theme
-names, CSS color names such as `lightgray`, or hex values such as `#ff5555`.
-Set `warning.at` and `critical.at` to change the thresholds. They use the
-rounded used percentage, and `critical` takes priority. The `/usage` bars use the
-same thresholds and colors.
+`error` from 90%. Set `colors` to `false` for plain quota text and uncolored
+bars. Use Pi theme names, CSS color names such as `lightgray`, or hex values
+such as `#ff5555`. Set `warning.at` and `critical.at` to change the thresholds.
+They use the rounded used percentage, and `critical` takes priority. The `/usage`
+bars use the same thresholds and colors.
 
 ### `barColor`
 
 The color of the `/usage` bars below the warning threshold. Use the same color
-formats as `quotaColors`. Set it under `providers` to give each provider its own
+formats as `colors`. Set it under `providers` to give each provider its own
 color. Default: `success`.
 
 ### `groups`
@@ -188,19 +227,20 @@ shows, case-insensitive. An empty list shows all groups. Antigravity shows only
 
 ### `providerOrder`
 
-The order of the `/usage` tabs, by Pi provider ID or family ID. The provider of
-the active model always comes first. Providers not in the list follow in their
-usual order.
+The order of the `/usage` tabs, by Pi provider ID or family ID. With
+`display.pinActiveProvider`, which is on by default, the provider of the active
+model always comes first. Providers not in the list follow in their usual order.
 
 ### `providers`
 
 Set `enabled` to `false` to turn a provider off. It then has no status entry and
-no `/usage` tab. Each provider can also override `windows`, `groups`, `barColor`,
-`format`, and `quotaColors`. Fields inherit
-independently: exact Pi provider ID, then family ID, then root settings, then
-bundled defaults. A color object re-enables colors after `false`, starting from
-the bundled palette. Use the family IDs from the `id` field of the
-[provider classes](src/providers) for family overrides.
+no `/usage` tab. Each provider can also override `windows`, `groups`, and the
+`display` settings `format`, `separator`, `resetFormat`, `barColor` and `colors`
+in its own `display` object. Fields inherit independently: exact Pi provider ID,
+then family ID, then root settings, then bundled defaults. A `colors` object
+re-enables colors after `false`, starting from the bundled palette. Use the
+family IDs from the `id` field of the [provider classes](src/providers) for
+family overrides.
 
 Set `endpoints` inside a provider to one HTTPS URL or an ordered list of fallback
 URLs. If neither the exact nor the family override has a valid URL, built-in

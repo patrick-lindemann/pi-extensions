@@ -21,7 +21,8 @@ another footer extension.
 ## Configuration
 
 Create `~/.pi/agent/footer.json` and run `/reload` after each change. Invalid
-parts are skipped, and pi shows a warning that names them.
+parts are skipped, and pi shows a warning that names them. The file may have a
+`$schema` key.
 
 ```json
 {
@@ -85,9 +86,14 @@ and a line without visible items is skipped.
 | `route` | model that a virtual model routed to | `→ gpt-6.1-terra` |
 | `status:<key>` | the status entry an extension set with this key | `TPS58` |
 | `status:*` | every status entry that no other item places, sorted by key | |
+| `text:<text>` | the text after `text:` | `│` |
 
 Keep `status:*` on some line. Without it, status entries of extensions you did
-not list do not appear.
+not list do not appear. `status:*` also leaves out the entries whose key is in
+`excludeStatuses`. An item `status:<key>` shows them again.
+
+A `text:` item shows fixed text, for example `│`. Style it in `items` by its
+full name, `"text:│"`.
 
 ### `items`
 
@@ -101,6 +107,8 @@ appears.
 | `separator` | text before the item when an item precedes it in the same column |
 | `priority` | on a narrow terminal, items with a priority disappear, lowest first |
 | `style` | only for `cwd`: `"home"` (`~/work/project`), `"full"` or `"name"` (`project`) |
+| `decimals` | digits after the decimal point, only for `cost` (`3`), `cacheHit` and `context` (`1`) |
+| `alwaysShow` | only for `provider`: `true` shows the provider although pi knows a single provider |
 
 Built-in items start with pi's formats and separators, for example `branch` with
 `"({value})"` and `thinking` with `" • "`. Your settings replace them field by
@@ -109,9 +117,6 @@ field. `provider` has priority `0`, so it disappears first, as in pi.
 Status entries keep the colors their extension set. A `color` replaces them. Set
 a style on `status:*` to style every status entry that has no style of its own.
 
-Pi shows the context value and `(auto)` in the warning color above 70% and in
-the error color above 90%. These colors win over a configured `color`.
-
 ### Global settings
 
 | Setting | Meaning | Default |
@@ -119,6 +124,23 @@ the error color above 90%. These colors win over a configured `color`.
 | `separator` | text between two items of a column | `" "` |
 | `gap` | smallest number of spaces between two columns | `2` |
 | `color` | color of pi's items and of all separators | `"dim"` |
+| `contextColors` | colors of `context` and `auto` by context share, or `false` to color them like the other items | see below |
+| `excludeStatuses` | keys of the status entries that `status:*` leaves out | `[]` |
+
+`contextColors` colors the context value and `(auto)`. A share above the
+`critical` threshold gets the `critical` color, a share above the `warning`
+threshold gets the `warning` color, and a lower share gets the `normal` color.
+These colors win over a configured `color`. The default is pi's footer:
+
+```json
+"contextColors": {
+  "normal": "dim",
+  "warning": { "at": 70, "color": "warning" },
+  "critical": { "at": 90, "color": "error" }
+}
+```
+
+Each color is a pi theme color, CSS color name, hex value or `"none"`.
 
 ### Narrow terminals
 

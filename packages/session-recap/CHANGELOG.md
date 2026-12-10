@@ -8,7 +8,7 @@
 
 - Show a recap of 1 to 3 sentences when you come back to a Pi session after you were away, when the agent ends a turn while you are away, and when you open a session that has history. The recap is saved in the session and shown again without a model request while nothing changes.
 - `/recap` writes a recap at once.
-- Set the model, the delays and the triggers in `~/.pi/agent/session-recap.json`.
+- Set the model, prompt, triggers, context window and display options in `~/.pi/agent/session-recap.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/session-recap
 [0.1.0]: https://github.com/patrick-lindemann/pi-extensions/releases/tag/pi-session-recap@0.1.0

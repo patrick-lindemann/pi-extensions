@@ -118,8 +118,8 @@ function startExtension(t: TestContext, config: unknown, agents?: Record<string,
 
 test("loadConfig reads presets, resolves extends and maps providers", (t) => {
   makeAgentDir(t, CONFIG);
-  const { config, errors } = loadConfig();
-  assert.deepEqual(errors, []);
+  const { config, warnings } = loadConfig();
+  assert.deepEqual(warnings, []);
   assert.deepEqual(config.aliases, ["fast", "balanced", "strong"]);
   const claudeGlm = config.presets.get("claude-glm");
   assert.ok(claudeGlm);
@@ -160,12 +160,12 @@ test("loadConfig reports each invalid entry once", (t) => {
     },
     providerPresets: { x: "orphan" },
   });
-  const { config, errors } = loadConfig();
+  const { config, warnings } = loadConfig();
   assert.deepEqual(config.aliases, ["cheap", "deep"]);
   assert.equal(config.defaultAlias, undefined);
   assert.deepEqual([...config.presets.keys()], ["ok", "stringy", "effort"]);
   assert.equal(config.providerPresets.size, 0);
-  assert.deepEqual(errors, [
+  assert.deepEqual(warnings, [
     `"providers" is no longer read: move its tables to "presets" and map providers in "providerPresets"`,
     `"defaultAlias" "strong" is not one of the aliases`,
     `skipped presets.ok.deep: "provider" and "model" must be non-empty strings, for example "provider": "opencode-go", "model": "glm-5.4"`,
@@ -187,12 +187,12 @@ test("loadConfig reports each invalid entry once", (t) => {
 
 test("loadConfig returns defaults for a missing file and reports invalid JSON", (t) => {
   const dir = makeAgentDir(t, "{");
-  const [firstError] = loadConfig().errors;
+  const [firstError] = loadConfig().warnings;
   assert.ok(firstError);
   assert.match(firstError, /invalid JSON/);
   process.env.PI_CODING_AGENT_DIR = join(dir, "missing");
   const missing = loadConfig();
-  assert.deepEqual(missing.errors, []);
+  assert.deepEqual(missing.warnings, []);
   assert.deepEqual(missing.config.aliases, ["fast", "balanced", "strong"]);
 });
 
@@ -449,4 +449,60 @@ test("before_agent_start adds a note with the aliases of the preset in effect", 
 
   const bare = startExtension(t, { presets: CONFIG.presets });
   assert.deepEqual(run(bare.handlers, bare.ctx, { "model-aliases": "stale", other: "x" }), { other: "x" });
+});
+
+test("loadConfig merges project overrides and warns on unknown keys", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-model-aliases-merge-"));
+  const globalPath = join(dir, "global.json");
+  const projectPath = join(dir, "project.json");
+  writeFileSync(globalPath, JSON.stringify({ ...CONFIG, $schema: "https://example.com/s.json" }));
+  writeFileSync(
+    projectPath,
+    JSON.stringify({
+      defaultAlias: "strong",
+      presets: { claude: { fast: { provider: "opencode-go", model: "glm-5.3-flash", extra: 1 } } },
+      providerPresets: { "openai-codex": "glm" },
+      unknownTop: true,
+    }),
+  );
+  const { config, warnings } = loadConfig([globalPath, projectPath]);
+  assert.equal(config.defaultAlias, "strong");
+  assert.equal(config.presets.get("claude")?.get("fast")?.id, "glm-5.3-flash");
+  assert.equal(config.presets.get("claude")?.get("strong")?.id, "claude-opus-5-5");
+  assert.equal(config.providerPresets.get("openai-codex"), "glm");
+  assert.equal(config.providerPresets.get("claude-code"), "claude");
+  assert.equal(warnings.length, 2);
+});
+
+test("supports alias descriptions, prompt false/custom, onMissingAlias error and checkCatalogOnStart false", async (t) => {
+  const ext = startExtension(t, {
+    aliases: [{ name: "fast", description: "quick lookups" }, "strong"],
+    defaultAlias: "fast",
+    prompt: "Pick from: {aliases} (default: {defaultAlias})",
+    onMissingAlias: "error",
+    checkCatalogOnStart: false,
+    presets: { p: { fast: { provider: "a", model: "b" } } },
+    providerPresets: { "claude-code": "p" },
+  });
+  const sections: Record<string, string> = {};
+  emit(ext.handlers, "before_agent_start", { systemPromptOptions: { sections } }, ext.ctx);
+  assert.equal(sections["model-aliases"], "Pick from: fast (a/b — quick lookups) (default: fast)");
+
+  const refresh = mock.fn(async () => {});
+  const ctxWithRefresh = {
+    ...ext.ctx,
+    modelRegistry: { find: () => undefined, refresh },
+  } as unknown as ExtensionContext;
+  emit(ext.handlers, "session_start", {}, ctxWithRefresh);
+  assert.equal(refresh.mock.callCount(), 0);
+
+  const missingRouter = ext.routers.get("strong");
+  assert.ok(missingRouter);
+  await assert.rejects(async () => await missingRouter(USER_REQUEST, ext.ctx), /no model for alias "strong"/);
+  ext.shutdown();
+
+  const silent = startExtension(t, { ...CONFIG, prompt: false });
+  const silentSections: Record<string, string> = { "model-aliases": "old" };
+  emit(silent.handlers, "before_agent_start", { systemPromptOptions: { sections: silentSections } }, silent.ctx);
+  assert.equal(silentSections["model-aliases"], undefined);
 });

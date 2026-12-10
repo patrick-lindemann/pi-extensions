@@ -41,7 +41,7 @@ export function registerExtension(pi: ExtensionAPI): void {
     const loaded = await loadConfig((color) => isKnownColor(ctx.ui.theme, color));
     config = loaded.config;
     if (loaded.warnings.length) {
-      ctx.ui.notify(`footer.json: ${loaded.warnings.join("\n")}`, "warning");
+      ctx.ui.notify(`pi-footer: footer.json: ${loaded.warnings.join("\n")}`, "warning");
     }
     _installFooter(ctx);
   });

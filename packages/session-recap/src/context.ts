@@ -5,6 +5,7 @@ import {
   type ProjectedSessionEntry,
   type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
+import type { ContextConfig } from "./config.ts";
 
 const RECENT_MESSAGE_WINDOW = 30;
 const MIN_ASSISTANT_WORDS = 30;
@@ -81,24 +82,35 @@ function prepareMessage(message: Message): Message {
 /**
  * Selects the conversation that a recap summarizes.
  *
- * The result holds the last 30 messages of the projected context, without `system` messages, which
- * carry Pi's system prompt and tools. A window that starts with an assistant message gets a leading
- * "(Earlier conversation omitted.)" user message. Tool results longer than 4000 characters keep their
- * first and last 2000. Assistant usage is zeroed. `broaderContext` holds the first user request of the
- * branch after context edits, if it is outside the window, and the latest active compaction or branch
- * summary.
+ * The result holds the last `recentMessages` (default 30) of the projected context, without `system`
+ * messages, which carry Pi's system prompt and tools. A window that starts with an assistant message
+ * gets a leading "(Earlier conversation omitted.)" user message. Tool results longer than 4000
+ * characters keep their first and last 2000. Assistant usage is zeroed. `broaderContext` holds the
+ * first user request of the branch after context edits (when enabled and outside the window), and
+ * the latest active compaction or branch summary (when enabled).
  *
  * @param entries The entries of `sessionManager.buildSessionProjection()`.
  * @param branch The entries of `sessionManager.getBranch()`.
+ * @param options Optional window size and broader-context flags.
  */
-export function buildRecapContext(entries: ProjectedSessionEntry[], branch: SessionEntry[]): RecapContext {
+export function buildRecapContext(
+  entries: ProjectedSessionEntry[],
+  branch: SessionEntry[],
+  options: Partial<ContextConfig> = {},
+): RecapContext {
+  const recentWindow = options.recentMessages ?? RECENT_MESSAGE_WINDOW;
+  const includeInitialTask = options.includeInitialTask ?? true;
+  const includeSummary = options.includeSummary ?? true;
+
   let summary: string | undefined;
-  for (const { sourceEntry, messages } of entries) {
-    if ((sourceEntry.type === "compaction" || sourceEntry.type === "branch_summary") && messages.length > 0) {
-      summary = sourceEntry.summary.trim() || summary;
+  if (includeSummary) {
+    for (const { sourceEntry, messages } of entries) {
+      if ((sourceEntry.type === "compaction" || sourceEntry.type === "branch_summary") && messages.length > 0) {
+        summary = sourceEntry.summary.trim() || summary;
+      }
     }
   }
-  const initialTask = findInitialTask(branch);
+  const initialTask = includeInitialTask ? findInitialTask(branch) : undefined;
 
   // Pi stores its system prompt and tools as system messages. The recap needs only the conversation.
   const messages = convertToLlm(
@@ -108,7 +120,7 @@ export function buildRecapContext(entries: ProjectedSessionEntry[], branch: Sess
   )
     .filter((message) => message.role !== "system")
     .map(prepareMessage);
-  let start = Math.max(0, messages.length - RECENT_MESSAGE_WINDOW);
+  let start = Math.max(0, messages.length - recentWindow);
   while (start > 0 && messages[start].role === "toolResult") {
     start--;
   }
@@ -133,9 +145,16 @@ export function buildRecapContext(entries: ProjectedSessionEntry[], branch: Sess
 
 /**
  * Tells whether the agent did enough since the last user message to make an automatic recap useful:
- * a tool call, or at least 30 words of assistant text.
+ * a tool call, or at least `minAssistantWords` (default 30) words of assistant text. Zero disables
+ * the threshold.
  */
-export function hasMeaningfulActivity(entries: ProjectedSessionEntry[]): boolean {
+export function hasMeaningfulActivity(
+  entries: ProjectedSessionEntry[],
+  minAssistantWords = MIN_ASSISTANT_WORDS,
+): boolean {
+  if (minAssistantWords <= 0) {
+    return true;
+  }
   const messages = convertToLlm(entries.flatMap((entry) => entry.messages));
   const lastUser = messages.findLastIndex((message) => message.role === "user");
   let assistantWords = 0;
@@ -148,5 +167,5 @@ export function hasMeaningfulActivity(entries: ProjectedSessionEntry[]): boolean
     }
     assistantWords += extractText(message.content).split(/\s+/).filter(Boolean).length;
   }
-  return assistantWords >= MIN_ASSISTANT_WORDS;
+  return assistantWords >= minAssistantWords;
 }

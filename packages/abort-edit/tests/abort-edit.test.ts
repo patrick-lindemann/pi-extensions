@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { mock, test } from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import registerExtension from "../src/index.ts";
+import { defaultConfig, loadConfig } from "../src/config.ts";
+import { registerExtension } from "../src/extension.ts";
 
 interface StartOptions {
   mode?: string;
   draft?: string;
   images?: { type: string }[];
   cancelled?: boolean;
+  config?: unknown;
 }
 
 interface BranchEntry {
@@ -24,7 +29,13 @@ interface RegisteredCommand {
 
 type Handler = (event: unknown, ctx: ExtensionContext) => unknown;
 
-function startPrompt({ mode = "tui", draft = "", images, cancelled = false }: StartOptions = {}) {
+function writeConfig(content: unknown) {
+  const path = join(mkdtempSync(join(tmpdir(), "pi-abort-edit-")), "abort-edit.json");
+  writeFileSync(path, typeof content === "string" ? content : JSON.stringify(content));
+  return path;
+}
+
+function startPrompt({ mode = "tui", draft = "", images, cancelled = false, config }: StartOptions = {}) {
   const handlers = new Map<string, Handler>();
   const registered: { command?: RegisteredCommand } = {};
   let editor = draft;
@@ -32,6 +43,7 @@ function startPrompt({ mode = "tui", draft = "", images, cancelled = false }: St
   const branch: BranchEntry[] = [{ type: "message", id: "user", parentId: null, message: user }];
   const sendUserMessage = mock.fn();
   const appendEntry = mock.fn();
+  const notify = mock.fn();
   const navigateTree = mock.fn(async () => {
     if (!cancelled) {
       branch.length = 0;
@@ -41,7 +53,7 @@ function startPrompt({ mode = "tui", draft = "", images, cancelled = false }: St
   });
   const ctx = {
     mode,
-    ui: { getEditorText: () => editor },
+    ui: { getEditorText: () => editor, notify },
     sessionManager: { getBranch: () => branch, getLeafId: () => branch.at(-1)?.id ?? null },
     isIdle: () => true,
     navigateTree,
@@ -54,16 +66,20 @@ function startPrompt({ mode = "tui", draft = "", images, cancelled = false }: St
     sendUserMessage,
     appendEntry,
   } as unknown as ExtensionAPI;
-  registerExtension(pi);
+  const configPath =
+    config === undefined ? join(tmpdir(), "pi-abort-edit-missing", "abort-edit.json") : writeConfig(config);
+  registerExtension(pi, configPath);
   const command = registered.command;
   assert.ok(command);
   const emit = (name: string, event: unknown) => handlers.get(name)?.(event, ctx);
+  emit("session_start", { reason: "startup" });
   emit("before_agent_start", { messageType: "user", prompt: user.content[0].text, images });
   emit("message_end", { message: user });
   return {
     emit,
     ctx,
     branch,
+    notify,
     appendEntry,
     sendUserMessage,
     navigateTree,
@@ -143,4 +159,50 @@ test("does not append a marker if another extension cancels navigation", async (
   await run.runCommand();
   assert.equal(run.navigateTree.mock.callCount(), 1);
   assert.equal(run.appendEntry.mock.callCount(), 0);
+});
+
+test("loadConfig reads valid keys, allows $schema and warns on invalid or unknown keys", () => {
+  const missing = loadConfig(join(tmpdir(), "pi-abort-edit-missing", "none.json"));
+  assert.deepEqual(missing.config, defaultConfig);
+  assert.deepEqual(missing.warnings, []);
+
+  const valid = loadConfig(
+    writeConfig({ $schema: "https://example.com/s.json", rewindOnError: true, allowAfterPartialText: true }),
+  );
+  assert.deepEqual(valid.config, { rewindOnError: true, allowAfterPartialText: true });
+  assert.deepEqual(valid.warnings, []);
+
+  const bad = loadConfig(writeConfig({ rewindOnError: "yes", extra: 1 }));
+  assert.deepEqual(bad.config, defaultConfig);
+  assert.equal(bad.warnings.length, 2);
+});
+
+test("rewindOnError rewinds an errored turn and notifies config warnings", () => {
+  const run = startPrompt({ config: { rewindOnError: true, bogus: 1 } });
+  assert.equal(run.notify.mock.callCount(), 1);
+  assert.match(run.notify.mock.calls[0].arguments[0], /^pi-abort-edit: unknown setting/);
+  run.emit("message_end", { message: { role: "assistant", content: [], stopReason: "error" } });
+  run.emit("agent_settled", { aborted: false });
+  assert.equal(run.sendUserMessage.mock.callCount(), 1);
+});
+
+test("allowAfterPartialText rewinds after streamed text but still stops on tool calls", () => {
+  const textRun = startPrompt({ config: { allowAfterPartialText: true } });
+  textRun.emit("message_update", { assistantMessageEvent: { type: "text_delta", delta: "Partial answer" } });
+  textRun.emit("message_end", {
+    message: { role: "assistant", content: [{ type: "text", text: "Partial answer" }], stopReason: "aborted" },
+  });
+  textRun.emit("agent_settled", { aborted: true });
+  assert.equal(textRun.sendUserMessage.mock.callCount(), 1);
+
+  const toolRun = startPrompt({ config: { allowAfterPartialText: true } });
+  toolRun.emit("message_end", {
+    message: {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "t1", name: "read", arguments: {} }],
+      stopReason: "aborted",
+    },
+  });
+  toolRun.emit("agent_settled", { aborted: true });
+  assert.equal(toolRun.sendUserMessage.mock.callCount(), 0);
 });
