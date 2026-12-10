@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-usage",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Track subscription quotas, rate limits, balances, and token speed in Pi's status line and a /usage panel for Claude, Codex, Copilot, Antigravity, Grok, GLM, Kimi, MiniMax, OpenCode, OpenRouter, DeepSeek, Moonshot, and xAI",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
 ### Added
 
 - Configure `rewindOnError` and `allowAfterPartialText` in `~/.pi/agent/abort-edit.json`.
@@ -30,6 +32,7 @@
 - Recall early-aborted prompts in the editor and remove the interrupted turn from the active chat.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/abort-edit
+[0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-abort-edit@0.2.0/packages/abort-edit
 [0.1.3]: https://github.com/patrick-lindemann/pi-abort-edit/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/patrick-lindemann/pi-abort-edit/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/patrick-lindemann/pi-abort-edit/releases/tag/v0.1.1

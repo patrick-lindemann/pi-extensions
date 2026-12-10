@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-plan",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Plan mode for Pi: toggle between build and read-only plan mode with /mode or a shortcut, enforced by macOS sandbox-exec and Linux bubblewrap",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
