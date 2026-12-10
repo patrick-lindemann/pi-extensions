@@ -1,7 +1,7 @@
 {
   "name": "@patrick-lindemann/pi-session-name",
-  "version": "0.1.0",
-  "description": "Automatically name Pi sessions from the first prompt in the background using a fast model, with /session-name, auto-rename, and heuristic fallback",
+  "version": "0.2.0",
+  "description": "Automatically name Pi sessions from the first prompt in the background using a fast model, with /auto-name, auto-rename, and heuristic fallback",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
   "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/session-name#readme",
@@ -45,6 +45,7 @@
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
-    "@earendil-works/pi-coding-agent": "*"
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "@patrick-lindemann/pi-model-aliases",
-  "version": "0.3.0",
-  "description": "Provider-aware virtual model aliases (alias/fast, alias/balanced, alias/strong) for Pi with switchable /aliases presets, thinking effort levels, and pi-subagents integration",
+  "version": "0.4.0",
+  "description": "Provider-aware virtual model aliases (alias/fast, alias/balanced, alias/strong) for Pi with switchable /model-aliases presets, thinking effort levels, and pi-subagents integration",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
   "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/model-aliases#readme",

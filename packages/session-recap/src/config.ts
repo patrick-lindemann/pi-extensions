@@ -62,7 +62,7 @@ export const defaultConfig: Config = {
     includeSummary: true,
   },
   display: {
-    header: "✦ recap",
+    header: "recap",
     headerColor: "accent",
     bodyColor: "dim",
     placement: "auto",

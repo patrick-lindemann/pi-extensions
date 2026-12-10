@@ -13,6 +13,7 @@ Define short aliases for [Pi](https://pi.dev) slash commands, including built-in
 - Supports preset arguments in targets (for example, `/th` to `/thinking high` or `/fast` to `/model alias/fast`).
 - Passes through any extra arguments typed after the alias.
 - Adds every alias to Pi's `/` autocomplete menu, with a custom `description` or a default `"Alias for /<target>"` label.
+- Adds `/command-aliases` (`list`, `set`, `delete`) to inspect and edit global or project aliases without opening the JSON file.
 - Merges global aliases from `~/.pi/agent/command-aliases.json` with per-project overrides in `.pi/command-aliases.json`.
 - Wraps any editor component registered by an earlier extension.
 
@@ -25,6 +26,16 @@ Extra arguments typed after the alias are appended to the target command:
 - With `"clear": "new"`, `/clear` runs `/new`.
 - With `"effort": "thinking"`, `/effort high` runs `/thinking high`.
 - With `"th": "thinking high"`, `/th` runs `/thinking high`.
+
+Manage aliases from inside Pi with `/command-aliases`:
+
+| Command | Effect |
+| --- | --- |
+| `/command-aliases` or `/command-aliases list` | List active aliases with their scope (`global` or `project`) |
+| `/command-aliases set [--project] <alias> <target>` | Save an alias to global or project config and update expansion immediately |
+| `/command-aliases delete [--project] <alias>` | Remove an alias from global or project config and update expansion immediately |
+
+Run `/reload` after `set` or `delete` if you want the `/` autocomplete menu updated.
 
 ## Install
 
