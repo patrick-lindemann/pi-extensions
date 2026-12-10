@@ -1,0 +1,31 @@
+# Changelog
+
+## [Unreleased]
+
+## [0.1.3] - 2026-12-09
+
+### Changed
+
+- The README no longer mentions `pi-abort-recall` in the install steps.
+
+## [0.1.2] - 2026-12-07
+
+### Changed
+
+- The npm package lists more keywords (`pi`, `pi-extension`, `abort`, `recall`, `prompt`) and links to its repository, issues and author.
+- `peerDependencies` accepts any Pi version, as Pi's package docs recommend. The extension still requires Pi 1.6 or later.
+
+## [0.1.1] - 2026-11-23
+
+### Changed
+
+- Publish and install the package as `@patrick-lindemann/pi-abort-edit`.
+
+### Added
+
+- Recall early-aborted prompts in the editor and remove the interrupted turn from the active chat.
+
+[Unreleased]: https://github.com/patrick-lindemann/pi-abort-edit/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/patrick-lindemann/pi-abort-edit/compare/v0.1.2...v0.1.3
+[0.1.2]: https://github.com/patrick-lindemann/pi-abort-edit/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/patrick-lindemann/pi-abort-edit/releases/tag/v0.1.1
