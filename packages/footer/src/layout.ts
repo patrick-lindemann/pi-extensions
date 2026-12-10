@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from "node:util";
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { parseColor, rgbColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import namedColors from "color-name";
-import { type FooterConfig, resolveStyle, statusPrefix } from "./config.ts";
+import { type FooterConfig, type ItemStyle, resolveStyle, statusPrefix, textPrefix } from "./config.ts";
 import { type BuiltinItem, type FooterState, type ItemValue, itemReaders, readStats } from "./items.ts";
 
 type LayoutTheme = Pick<Theme, "fg" | "bold" | "style">;
@@ -35,20 +35,23 @@ export function renderLayout(
   const placed = new Set(config.lines.flat(2));
   // Pi sorts status entries by key, so the entries that no item places follow the same order.
   const unplaced = [...statuses.keys()]
-    .filter((key) => !placed.has(statusPrefix + key))
+    .filter((key) => !placed.has(statusPrefix + key) && !config.excludeStatuses.includes(key))
     .sort((a, b) => a.localeCompare(b));
-  const readValue = (name: string, cwdStyle: ReturnType<typeof resolveStyle>["style"]): ItemValue | undefined => {
+  const readValue = (name: string, style: ItemStyle): ItemValue | undefined => {
     if (name.startsWith(statusPrefix)) {
       return _cleanStatus(statuses.get(name.slice(statusPrefix.length)));
     }
-    return itemReaders[name as BuiltinItem]({ state, stats, theme, cwdStyle });
+    if (name.startsWith(textPrefix)) {
+      return { text: name.slice(textPrefix.length) };
+    }
+    return itemReaders[name as BuiltinItem]({ state, stats, theme, style, contextColors: config.contextColors });
   };
   const readParts = (name: string): Part[] => {
     if (name === "status:*") {
       return unplaced.flatMap((key) => readParts(statusPrefix + key));
     }
     const style = resolveStyle(config, name);
-    const value = readValue(name, style.style);
+    const value = readValue(name, style);
     if (!value) {
       return [];
     }

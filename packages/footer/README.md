@@ -1,140 +1,144 @@
 # pi-footer
 
-A [pi](https://github.com/earendil-works/pi-coding-agent) extension that lets you
-lay out pi's footer. Place each part of the footer and each extension's status
-entry in any column of any line, give it a format, color and separator, or leave
-it out.
+[![npm](https://img.shields.io/npm/v/%40patrick-lindemann%2Fpi-footer)](https://www.npmjs.com/package/@patrick-lindemann/pi-footer)
+[![Pi](https://img.shields.io/badge/pi-1.8%2B-blue)](https://pi.dev)
+[![License](https://img.shields.io/npm/l/%40patrick-lindemann%2Fpi-footer)](https://github.com/patrick-lindemann/pi-extensions/blob/main/LICENSE)
+[![CI](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml/badge.svg)](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml)
+
+Arrange [Pi](https://pi.dev)'s footer across custom lines and columns. `pi-footer` lets you place every built-in stat, static separator, and extension status entry where you want it, with per-item formats, colors, separators, and narrow-terminal priorities.
 
 ![Screenshot](docs/screenshot.png)
 
-Without a configuration, the footer looks exactly like pi's own footer.
+## Features
+
+- Multi-line, multi-column footer layout with justified column alignment and automatic hiding of empty items, columns, and lines.
+- All 17 built-in Pi footer items (`cwd`, `branch`, `sessionName`, token counters, `cost`, `context`, `model`, `thinking`, `route`, and more).
+- Explicit placement for any extension status entry via `status:<key>` (such as `status:pi-usage.quota` and `status:pi-usage.tps`), plus `status:*` for everything else and `excludeStatuses` to hide entries you do not want.
+- Static text items (`text:<text>`) for dividers and labels.
+- Per-item formatting (`{value}` templates), colors (Pi theme tokens, CSS color names, `#rgb`/`#rrggbb` hex, or `"none"`), separators, decimal precision, `cwd` path styles, and drop priorities for narrow terminals.
+- Configurable context usage thresholds (`contextColors`) for `context` and `auto`.
+- Matches Pi's default footer when no config file exists.
 
 ## Install
 
-```bash
+```sh
 pi install npm:@patrick-lindemann/pi-footer
 ```
 
-Only one extension can replace pi's footer. Do not combine this extension with
-another footer extension.
+To try it for one session without other extensions:
+
+```sh
+pi --no-extensions -e npm:@patrick-lindemann/pi-footer
+```
+
+Only one extension can replace Pi's footer at a time. Remove other footer extensions before enabling `pi-footer`.
 
 ## Configuration
 
-Create `~/.pi/agent/footer.json` and run `/reload` after each change. Invalid
-parts are skipped, and pi shows a warning that names them.
+Create `~/.pi/agent/footer.json` (or `$PI_CODING_AGENT_DIR/footer.json`). All keys are optional, and a `$schema` key is allowed. Changes take effect on the next session start, or immediately after `/reload`. Invalid settings are skipped and reported in a startup warning.
+
+<details>
+<summary>Full config example</summary>
 
 ```json
 {
+  "separator": " ",
+  "gap": 2,
+  "color": "dim",
   "lines": [
     [["cwd", "branch", "sessionName"]],
     [
-      ["input", "output", "context", "status:pi-usage.tps", "status:pi-usage.usage"],
-      ["model", "thinking"]
+      [
+        "input",
+        "output",
+        "context",
+        "auto",
+        "text:│",
+        "status:pi-usage.tps",
+        "status:pi-usage.quota"
+      ],
+      ["provider", "model", "thinking", "route"]
     ],
     [["status:*"]]
   ],
   "items": {
+    "cwd": { "style": "name" },
     "branch": { "format": "⎇ {value}", "color": "accent" },
-    "status:pi-usage.tps": { "separator": " │ " }
-  }
+    "cost": { "decimals": 2, "priority": 1 },
+    "context": { "decimals": 0 },
+    "provider": { "alwaysShow": true, "priority": 0 },
+    "text:│": { "color": "dim" },
+    "status:pi-usage.tps": { "separator": " " },
+    "status:pi-usage.quota": { "separator": "  " },
+    "status:*": { "color": "none" }
+  },
+  "contextColors": {
+    "normal": "dim",
+    "warning": { "at": 70, "color": "warning" },
+    "critical": { "at": 90, "color": "error" }
+  },
+  "excludeStatuses": ["noisy-extension"]
 }
 ```
 
-### `lines`
+</details>
 
-A line is a list of columns, and a column is a list of items. The columns spread
-across the line like justified text:
+### Top-level settings
 
-| Columns | Result |
+| Key | Default | Description |
+| --- | --- | --- |
+| `separator` | `" "` | Default text inserted between adjacent items in the same column. |
+| `gap` | `2` | Minimum number of spaces between columns on a line (`0` or higher). |
+| `color` | `"dim"` | Default color for built-in items, `text:` items, and all separators. |
+| `lines` | Pi default | Array of lines; each line is an array of columns, and each column is an array of item names. |
+| `items` | `{}` | Per-item style overrides keyed by item name, merged over built-in defaults. |
+| `contextColors` | `warning` >70%, `critical` >90% | Threshold colors for `context` and `auto`, or `false` to color them like other items. |
+| `excludeStatuses` | `[]` | Extension status keys omitted by `status:*`. Placing `status:<key>` directly still shows them. |
+
+### Layout (`lines`)
+
+Columns on a line are justified across the terminal width:
+
+| Columns | Alignment |
 | --- | --- |
-| 1 | left-aligned |
-| 2 | one on the left, one on the right |
-| 3 or more | first on the left, last on the right, the rest spread evenly between them |
+| 1 | Left-aligned |
+| 2 | First on the left, second on the right |
+| 3 or more | First on the left, last on the right, remaining columns spaced evenly between them |
+
+For example:
 
 ```json
-[["cwd", "branch"], ["sessionName"], ["status:pi-usage.usage"], ["model", "thinking"]]
+[["cwd", "branch"], ["sessionName"], ["status:pi-usage.quota"], ["model", "thinking"]]
 ```
 
 ```
 ~/work/project (main)      Fix login      16%/5h ↺3h 30%/F ↺4d      claude-opus-5-5 • high
 ```
 
-Items without a value are left out. A column without visible items disappears,
-and a line without visible items is skipped.
+Items with no current value are omitted. A column with no visible items takes no gap, and a line with no visible items is skipped.
 
-### Items
+On narrow terminals, column gaps shrink down to `gap` first. If the line still overflows, items with a numeric `priority` drop in ascending order (lowest first). Items without a priority stay, and any remaining overflow is clipped from the right. When the first column alone exceeds the terminal width, it is truncated with `...`.
 
-| Item | Value | Pi shows |
-| --- | --- | --- |
-| `cwd` | working directory | `~/work/project` |
-| `branch` | git branch | `(main)` |
-| `sessionName` | session name | `• Fix login` |
-| `input` | input tokens of the session | `↑12k` |
-| `output` | output tokens | `↓3.0k` |
-| `cacheRead` | cache read tokens | `R40k` |
-| `cacheWrite` | cache write tokens | `W1.0k` |
-| `cacheHit` | cache hit rate of the last response | `CH75.5%` |
-| `cost` | session cost | `$0.511` |
-| `subscription` | marker for a subscription | `(sub)` |
-| `context` | context use, colored near the limit | `25.0%/200k` |
-| `auto` | marker for auto-compaction | `(auto)` |
-| `experimental` | marker for `PI_EXPERIMENTAL=1` | `• xp` |
-| `provider` | provider, when pi knows more than one | `(claude-code)` |
-| `model` | model | `claude-opus-5-5` |
-| `thinking` | thinking level of a reasoning model | `• high` |
-| `route` | model that a virtual model routed to | `→ gpt-6.1-terra` |
-| `status:<key>` | the status entry an extension set with this key | `TPS58` |
-| `status:*` | every status entry that no other item places, sorted by key | |
-
-Keep `status:*` on some line. Without it, status entries of extensions you did
-not list do not appear.
-
-### `items`
-
-Sets the style of an item once, by name. The style applies wherever the item
-appears.
-
-| Setting | Meaning |
-| --- | --- |
-| `format` | template around the value, for example `"⎇ {value}"` |
-| `color` | pi theme color, CSS color name, hex value, or `"none"` |
-| `separator` | text before the item when an item precedes it in the same column |
-| `priority` | on a narrow terminal, items with a priority disappear, lowest first |
-| `style` | only for `cwd`: `"home"` (`~/work/project`), `"full"` or `"name"` (`project`) |
-
-Built-in items start with pi's formats and separators, for example `branch` with
-`"({value})"` and `thinking` with `" • "`. Your settings replace them field by
-field. `provider` has priority `0`, so it disappears first, as in pi.
-
-Status entries keep the colors their extension set. A `color` replaces them. Set
-a style on `status:*` to style every status entry that has no style of its own.
-
-Pi shows the context value and `(auto)` in the warning color above 70% and in
-the error color above 90%. These colors win over a configured `color`.
-
-### Global settings
-
-| Setting | Meaning | Default |
-| --- | --- | --- |
-| `separator` | text between two items of a column | `" "` |
-| `gap` | smallest number of spaces between two columns | `2` |
-| `color` | color of pi's items and of all separators | `"dim"` |
-
-### Narrow terminals
-
-When a line does not fit, the gaps between columns shrink to `gap` first. Then
-items with a priority disappear, lowest first. Then the line is clipped from the
-right, as in pi. When the first column alone is too wide, it is clipped with
-`...`.
-
-### Pi's footer as a configuration
+<details>
+<summary>Pi's default footer as JSON</summary>
 
 ```json
 {
   "lines": [
     [["cwd", "branch", "sessionName"]],
     [
-      ["input", "output", "cacheRead", "cacheWrite", "cacheHit", "cost", "subscription", "context", "auto", "experimental"],
+      [
+        "input",
+        "output",
+        "cacheRead",
+        "cacheWrite",
+        "cacheHit",
+        "cost",
+        "subscription",
+        "context",
+        "auto",
+        "experimental"
+      ],
       ["provider", "model", "thinking", "route"]
     ],
     [["status:*"]]
@@ -142,15 +146,69 @@ right, as in pi. When the first column alone is too wide, it is clipped with
 }
 ```
 
-## Caveats
+</details>
 
-The extension recomputes pi's footer items from pi's public extension API. The
-tests compare the default layout with pi's own footer, text and colors, so a
-change in a new pi version shows up as a failing test.
+### Items
 
-The default layout differs from pi's footer in two details. Empty status
-entries are left out, where pi shows an extra space or an empty line. When the
-stats are clipped, the `...` is dim, where pi leaves it uncolored.
+| Item | Description | Default output |
+| --- | --- | --- |
+| `cwd` | Working directory | `~/work/project` |
+| `branch` | Current git branch | `(main)` |
+| `sessionName` | Active session name | `• Fix login` |
+| `input` | Total session input tokens | `↑12k` |
+| `output` | Total session output tokens | `↓3.0k` |
+| `cacheRead` | Total session cache read tokens | `R40k` |
+| `cacheWrite` | Total session cache write tokens | `W1.0k` |
+| `cacheHit` | Cache hit rate of the latest assistant response | `CH75.5%` |
+| `cost` | Total session cost (shown when non-zero or on a subscription) | `$0.511` |
+| `subscription` | Marker for subscription-backed providers | `(sub)` |
+| `context` | Context usage share and window size | `25.0%/200k` |
+| `auto` | Marker shown when auto-compaction is enabled | `(auto)` |
+| `experimental` | Marker shown when `PI_EXPERIMENTAL=1` | `• xp` |
+| `provider` | Active provider ID (hidden when only one provider is configured, unless `alwaysShow` is `true`) | `(claude-code)` |
+| `model` | Active model ID (or `no-model`) | `claude-opus-5-5` |
+| `thinking` | Thinking level for reasoning models (`thinking off` when disabled) | `• high` |
+| `route` | Physical model routed to by a virtual model | `→ gpt-6.1-terra` |
+| `status:<key>` | Status entry published by an extension under `<key>` (for example `status:pi-usage.quota`) | `16%/5h ↺3h` |
+| `status:*` | All remaining status entries not placed by `status:<key>` or listed in `excludeStatuses`, sorted by key | |
+| `text:<text>` | Literal text after the `text:` prefix (for example `text:│`) | `│` |
 
-Extensions only get pi's footer. Widgets above and below the editor, the editor
-and the terminal title stay with pi and the extensions that set them.
+Keep `status:*` on one of your lines if you want status entries from other extensions to appear automatically. Style a static item in `items` under its full name, such as `"text:│"`.
+
+### Item styles (`items`)
+
+Each key in `items` configures that item wherever it appears in `lines`. User fields override built-in defaults field by field.
+
+| Key | Applies to | Description |
+| --- | --- | --- |
+| `format` | Any item | Template wrapping the value; must include `{value}` (for example `"⎇ {value}"`). |
+| `color` | Any item | Pi theme color, CSS color name, `#rgb`/`#rrggbb` hex, or `"none"`. |
+| `separator` | Any item | Text inserted before the item when another item precedes it in the same column. |
+| `priority` | Any item | Drop order on narrow terminals; lower numbers disappear first. Built-in `provider` defaults to `0`. |
+| `style` | `cwd` | Path format: `"home"` (`~/work/project`, default), `"full"`, or `"name"` (`project`). |
+| `decimals` | `cost`, `cacheHit`, `context` | Whole number of decimal places (`3` for `cost`, `1` for `cacheHit` and `context`). |
+| `alwaysShow` | `provider` | `true` shows the provider even when Pi has only one configured provider. |
+
+Status entries (`status:<key>` and `status:*`) preserve the colors set by their extension by default (`"none"`). Setting another `color` strips their ANSI codes and applies the configured color. A style on `"status:*"` acts as a fallback for any status entry without its own entry in `items`.
+
+### Context threshold colors (`contextColors`)
+
+`contextColors` colors both `context` and `auto` based on context window usage and overrides their `items.*.color` setting. Set `"contextColors": false` to disable threshold coloring and use the normal item or footer color instead.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `normal` | unset (inherits item or footer color) | Color at or below `warning.at`. |
+| `warning` | `{ "at": 70, "color": "warning" }` | Applied when usage percentage is greater than `at` (`0` to `100`). |
+| `critical` | `{ "at": 90, "color": "error" }` | Applied when usage percentage is greater than `at` (`0` to `100`). |
+
+Every color field accepts a Pi theme color name, a CSS color name, a 3- or 6-digit hex code, or `"none"`.
+
+## Limits
+
+- `pi-footer` rebuilds Pi's built-in footer items from Pi's public extension API. Automated tests compare the default output against Pi's built-in footer so upstream changes fail the test suite.
+- The default layout differs from Pi's built-in footer in two minor details: empty status entries are omitted rather than leaving a blank space or empty line, and the `...` truncation marker on an overflowing first column is rendered in `dim` rather than uncolored.
+- Extensions control only the footer. Widgets above and below the editor, the editor itself, and the terminal title remain managed by Pi and the extensions that set them.
+
+## Develop
+
+See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md) in the repository root.

@@ -1,12 +1,22 @@
 import type { ExtensionAPI, SessionMessageEntry } from "@earendil-works/pi-coding-agent";
+import { type Config, defaultConfig, loadConfig } from "./config.ts";
 
 const rewindCommand = "abort-edit-rewind";
 
 type UserMessage = Extract<SessionMessageEntry["message"], { role: "user" }>;
 
-export function registerExtension(pi: ExtensionAPI): void {
-  let turn: { message?: UserMessage } | undefined;
+export function registerExtension(pi: ExtensionAPI, configPath?: string): void {
+  let config: Config = { ...defaultConfig };
+  let turn: { message?: UserMessage; errored?: boolean } | undefined;
   let pending: { entryId: string; leafId: string | null } | undefined;
+
+  pi.on("session_start", (_event, ctx) => {
+    const loaded = loadConfig(configPath);
+    config = loaded.config;
+    for (const warning of loaded.warnings) {
+      ctx.ui.notify(`pi-abort-edit: ${warning}`, "warning");
+    }
+  });
 
   pi.on("before_agent_start", (event, ctx) => {
     turn = undefined;
@@ -16,7 +26,11 @@ export function registerExtension(pi: ExtensionAPI): void {
   });
 
   pi.on("message_update", (event) => {
-    if (event.assistantMessageEvent.type === "text_delta" && event.assistantMessageEvent.delta.trim()) {
+    if (
+      !config.allowAfterPartialText &&
+      event.assistantMessageEvent.type === "text_delta" &&
+      event.assistantMessageEvent.delta.trim()
+    ) {
       turn = undefined;
     }
   });
@@ -32,12 +46,16 @@ export function registerExtension(pi: ExtensionAPI): void {
       } else {
         turn.message = message;
       }
-    } else if (
-      message.role === "assistant" &&
-      ((message.stopReason !== "aborted" && message.stopReason !== "error") ||
-        message.content.some((part) => part.type === "toolCall" || (part.type === "text" && part.text.trim())))
-    ) {
-      turn = undefined;
+    } else if (message.role === "assistant") {
+      const hasDisallowedContent = message.content.some(
+        (part) =>
+          part.type === "toolCall" || (!config.allowAfterPartialText && part.type === "text" && part.text.trim()),
+      );
+      if ((message.stopReason !== "aborted" && message.stopReason !== "error") || hasDisallowedContent) {
+        turn = undefined;
+      } else if (message.stopReason === "error") {
+        turn.errored = true;
+      }
     }
   });
 
@@ -46,15 +64,16 @@ export function registerExtension(pi: ExtensionAPI): void {
   });
 
   pi.on("agent_settled", ({ aborted }, ctx) => {
-    const message = turn?.message;
+    const settled = turn;
     turn = undefined;
-    if (!aborted || !message || ctx.ui.getEditorText()) {
+    const shouldRewind = aborted || (config.rewindOnError && settled?.errored === true);
+    if (!shouldRewind || !settled?.message || ctx.ui.getEditorText()) {
       return;
     }
 
     const entry = ctx.sessionManager
       .getBranch()
-      .findLast((entry) => entry.type === "message" && entry.message === message);
+      .findLast((entry) => entry.type === "message" && entry.message === settled.message);
     if (!entry) {
       return;
     }

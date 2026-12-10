@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { formatSpeed, SpeedTracker } from "../src/speed.ts";
 
+const format = "TPS{value}";
+
 test("estimates the speed while streaming, then fixes it from the reported tokens", () => {
   let now = 0;
   const tracker = new SpeedTracker(() => now);
@@ -20,7 +22,7 @@ test("estimates the speed while streaming, then fixes it from the reported token
   assert.equal(tracker.readSpeed(), 80);
   const speed = tracker.readSpeed();
   assert.ok(speed !== undefined);
-  assert.equal(formatSpeed(speed), "TPS80");
+  assert.equal(formatSpeed(speed, format), "TPS80");
 
   // The next response keeps the last speed until it streams for a measurable time.
   tracker.update({ type: "start" });
@@ -47,12 +49,9 @@ test("ignores events without text and responses without a measurable duration", 
 });
 
 test("shortens large speeds like pi's token counts", () => {
-  assert.deepEqual([52.4, 999.6, 1_234, 34_499, 1_250_000, 34_000_000].map(formatSpeed), [
-    "TPS52",
-    "TPS1.0k",
-    "TPS1.2k",
-    "TPS34k",
-    "TPS1.3M",
-    "TPS34M",
-  ]);
+  assert.deepEqual(
+    [52.4, 999.6, 1_234, 34_499, 1_250_000, 34_000_000].map((speed) => formatSpeed(speed, format)),
+    ["TPS52", "TPS1.0k", "TPS1.2k", "TPS34k", "TPS1.3M", "TPS34M"],
+  );
+  assert.equal(formatSpeed(52.4, "{value} tok/s"), "52 tok/s");
 });

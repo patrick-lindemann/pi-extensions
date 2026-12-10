@@ -1,0 +1,25 @@
+# Changelog
+
+## [Unreleased]
+
+### Changed
+
+- Plan mode no longer asks for permission. Bash runs freely, in an OS sandbox (`sandbox-exec` on macOS, `bwrap` on Linux) that blocks writes outside temp and cache directories. `write` and `edit` work only in these directories.
+- Moved footer settings (`build`, `plan`) under `display` in `plan.json`, and replaced `footer: false` with `display: false`.
+
+### Added
+
+- Warn when plan mode starts without an OS sandbox (disable with `sandbox.enabled: false`).
+- Configure plan mode in `plan.json`: `defaultMode`, `sandbox` (`enabled`, `allowNetwork`, `writable`), and `rules` (`blockedTools`, `blockedCommands`, `prompt`).
+- Support project overrides in `<cwd>/.pi/plan.json` for trusted projects, and notify on invalid JSON, invalid values, or unknown keys in `plan.json`.
+
+## [0.1.0] - 2026-12-09
+
+### Added
+
+- Switch between `plan` and `build` modes with `/mode` (or `/mode plan` / `/mode build`), `ctrl+shift+m`, or `--plan`.
+- Persist the active mode per session branch across resumes and `/tree` switches.
+- Configure shortcut, footer visibility, mode labels, and colors in `<agent-dir>/plan.json`.
+
+[Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/plan
+[0.1.0]: https://github.com/patrick-lindemann/pi-plan/releases/tag/v0.1.0

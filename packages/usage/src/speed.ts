@@ -83,12 +83,13 @@ export class SpeedTracker {
 }
 
 /**
- * Formats a speed in the style of Pi's stats: a short prefix glued to the number, shortened like Pi's token counts.
+ * Formats a speed with a template, shortening the value like Pi shortens token counts.
  * @param speed Tokens per second.
- * @returns For example `TPS52`, `TPS1.2k` or `TPS34k`.
+ * @param format Template with `{value}` for the tokens per second.
+ * @returns For example `TPS52`, `TPS1.2k` or `TPS34k` for the template `TPS{value}`.
  */
-export function formatSpeed(speed: number): string {
-  return `TPS${_formatCount(Math.round(speed))}`;
+export function formatSpeed(speed: number, format: string): string {
+  return format.replaceAll("{value}", _formatCount(Math.round(speed)));
 }
 
 /** Pi's rules for token counts, which pi does not export. */

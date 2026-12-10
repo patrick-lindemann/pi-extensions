@@ -6,6 +6,7 @@ import type {
   SessionEntry,
   Theme,
 } from "@earendil-works/pi-coding-agent";
+import type { ContextColors, ItemStyle } from "./config.ts";
 
 /** How `cwd` shows the working directory. */
 export type CwdStyle = "home" | "full" | "name";
@@ -41,7 +42,10 @@ export interface ItemInput {
   state: FooterState;
   stats: SessionStats;
   theme: Pick<Theme, "bold">;
-  cwdStyle: CwdStyle | undefined;
+  /** The style of the item, merged over its built-in style. */
+  style: ItemStyle;
+  /** Colors by context share, or `false` when the context value takes the color of its item. */
+  contextColors: ContextColors | false;
 }
 
 type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number; cost: { total: number } };
@@ -53,34 +57,38 @@ const tokens =
 
 /** Reads each built-in item with the same rules as pi's footer. Undefined means pi would not show the item. */
 export const itemReaders = {
-  cwd: ({ state, cwdStyle }: ItemInput) => _text(formatCwd(state.ctx.sessionManager.getCwd(), cwdStyle ?? "home")),
+  cwd: ({ state, style }: ItemInput) => _text(formatCwd(state.ctx.sessionManager.getCwd(), style.style ?? "home")),
   branch: ({ state }: ItemInput) => _text(state.footerData.getGitBranch() ?? undefined),
   sessionName: ({ state }: ItemInput) => _text(state.ctx.sessionManager.getSessionName()),
   input: tokens("input"),
   output: tokens("output"),
   cacheRead: tokens("cacheRead"),
   cacheWrite: tokens("cacheWrite"),
-  cacheHit: ({ stats }: ItemInput) =>
+  cacheHit: ({ stats, style }: ItemInput) =>
     _text(
       (stats.cacheRead > 0 || stats.cacheWrite > 0) && stats.latestCacheHitRate !== undefined
-        ? stats.latestCacheHitRate.toFixed(1)
+        ? stats.latestCacheHitRate.toFixed(style.decimals ?? 1)
         : undefined,
     ),
-  cost: ({ state, stats }: ItemInput) =>
-    _text(stats.cost || _isSubscription(state) ? stats.cost.toFixed(3) : undefined),
+  cost: ({ state, stats, style }: ItemInput) =>
+    _text(stats.cost || _isSubscription(state) ? stats.cost.toFixed(style.decimals ?? 3) : undefined),
   subscription: ({ state }: ItemInput) => _text(_isSubscription(state) ? "sub" : undefined),
-  context: ({ state, stats }: ItemInput): ItemValue => {
+  context: ({ state, stats, style, contextColors }: ItemInput): ItemValue => {
     const window = formatTokens(stats.context?.contextWindow ?? state.ctx.model?.contextWindow ?? 0);
     // Pi shows `?` only for an explicitly unknown percentage (null). Without any context usage it shows 0.0%.
-    const percent = stats.context?.percent !== null ? (stats.context?.percent ?? 0).toFixed(1) : "?";
-    return { text: `${percent === "?" ? "?" : `${percent}%`}/${window}`, color: _contextColor(stats) };
+    const percent = stats.context?.percent !== null ? (stats.context?.percent ?? 0).toFixed(style.decimals ?? 1) : "?";
+    return { text: `${percent === "?" ? "?" : `${percent}%`}/${window}`, color: _contextColor(stats, contextColors) };
   },
   // Pi colors the marker together with the context value.
-  auto: ({ state, stats }: ItemInput): ItemValue | undefined =>
-    state.autoCompact ? { text: "auto", color: _contextColor(stats) } : undefined,
+  auto: ({ state, stats, contextColors }: ItemInput): ItemValue | undefined =>
+    state.autoCompact ? { text: "auto", color: _contextColor(stats, contextColors) } : undefined,
   experimental: ({ theme }: ItemInput) => _text(process.env.PI_EXPERIMENTAL === "1" ? theme.bold("xp") : undefined),
-  provider: ({ state }: ItemInput) =>
-    _text(state.ctx.model && state.footerData.getAvailableProviderCount() > 1 ? state.ctx.model.provider : undefined),
+  provider: ({ state, style }: ItemInput) =>
+    _text(
+      state.ctx.model && (style.alwaysShow || state.footerData.getAvailableProviderCount() > 1)
+        ? state.ctx.model.provider
+        : undefined,
+    ),
   model: ({ state }: ItemInput) => _text(state.ctx.model?.id || "no-model"),
   thinking: ({ state }: ItemInput) =>
     _text(
@@ -182,12 +190,15 @@ function _text(value: string | undefined): ItemValue | undefined {
   return value ? { text: value } : undefined;
 }
 
-function _contextColor(stats: SessionStats): string | undefined {
-  const percent = stats.context?.percent ?? 0;
-  if (percent > 90) {
-    return "error";
+function _contextColor(stats: SessionStats, colors: ContextColors | false): string | undefined {
+  if (!colors) {
+    return undefined;
   }
-  return percent > 70 ? "warning" : undefined;
+  const percent = stats.context?.percent ?? 0;
+  if (percent > colors.critical.at) {
+    return colors.critical.color;
+  }
+  return percent > colors.warning.at ? colors.warning.color : colors.normal;
 }
 
 function _isSubscription(state: FooterState): boolean {

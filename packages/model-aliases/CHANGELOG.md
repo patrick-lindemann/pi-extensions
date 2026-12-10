@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Support project-local `.pi/model-aliases.json` overrides, alias descriptions (`{ "name", "description" }`), `prompt` (`true`/`false`/template), `onMissingAlias` (`"session"` | `"error"`), `checkCatalogOnStart`, and unknown-key warnings.
+
 ## [0.2.0] - 2026-12-10
 
 ### Changed
@@ -35,6 +39,6 @@
 - Tell the orchestrator in its system prompt which tiers exist and which model each uses, so that it picks a tier for `Agent` and workflow `agent()` calls.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/model-aliases
-[0.2.0]: https://github.com/patrick-lindemann/pi-extensions/releases/tag/pi-model-aliases@0.2.0
+[0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.2.0/packages/model-aliases
 [0.1.1]: https://github.com/patrick-lindemann/pi-subagent-tiers/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/patrick-lindemann/pi-subagent-tiers/releases/tag/v0.1.0

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Mock, type TestContext, test } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { type Component, visibleWidth } from "@earendil-works/pi-tui";
+import { type Component, rgbColor, visibleWidth } from "@earendil-works/pi-tui";
 import type { orderTargets } from "../src/extension.ts";
 
 type Handler = (event?: unknown, ctx?: unknown) => unknown;
@@ -22,34 +22,16 @@ interface FakeContext {
 }
 
 test("shows usage and speed as separate status entries without replacing the footer", async (t) => {
-  const { configPath, handlers, statuses, ctx } = await _start(t, { refreshIntervalSeconds: 45, tokenSpeed: true });
+  const { configPath, handlers, statuses, ctx } = await _start(t, { refreshIntervalSeconds: 45, speed: true });
   const schedule = _readMock(globalThis.setInterval);
   await _settle();
-  assert.deepEqual([...statuses], [["pi-usage.usage", "42%/5h"]]);
+  assert.deepEqual([...statuses], [["pi-usage.quota", "42%/5h"]]);
 
   // The speed is its own entry, so a footer can place it apart from the usage.
-  const assistant = (usage?: { output: number }) => ({ role: "assistant", usage });
-  const clock = t.mock.method(performance, "now", () => 0);
-  _readHandler(handlers, "message_update")({ message: assistant(), assistantMessageEvent: { type: "start" } });
-  _readHandler(
-    handlers,
-    "message_update",
-  )({
-    message: assistant(),
-    assistantMessageEvent: { type: "text_delta", delta: "a" },
-  });
-  clock.mock.mockImplementation(() => 2_000);
-  _readHandler(
-    handlers,
-    "message_update",
-  )({
-    message: assistant(),
-    assistantMessageEvent: { type: "text_delta", delta: "b" },
-  });
-  _readHandler(handlers, "message_end")({ message: assistant({ output: 100 }) });
+  _measureSpeed(t, handlers);
   assert.equal(statuses.get("pi-usage.tps"), "TPS50");
-  assert.equal(statuses.get("pi-usage.usage"), "42%/5h");
-  assert.equal(await readFile(configPath, "utf8"), JSON.stringify({ refreshIntervalSeconds: 45, tokenSpeed: true }));
+  assert.equal(statuses.get("pi-usage.quota"), "42%/5h");
+  assert.equal(await readFile(configPath, "utf8"), JSON.stringify({ refreshIntervalSeconds: 45, speed: true }));
   assert.equal(schedule.mock.calls[0]?.arguments[1], 45_000);
   _readHandler(handlers, "session_shutdown")();
   assert.equal(_readMock(globalThis.clearInterval).mock.calls[0]?.arguments[0], schedule.mock.calls[0]?.result);
@@ -63,11 +45,94 @@ test("shows usage and speed as separate status entries without replacing the foo
 
   // A model without usage data removes the entry instead of leaving the last provider's usage.
   await _readHandler(handlers, "model_select")({}, { ...ctx, model: { id: "local", provider: "ollama" } });
-  assert.equal(statuses.has("pi-usage.usage"), false);
+  assert.equal(statuses.has("pi-usage.quota"), false);
 
   await writeFile(configPath, JSON.stringify({ providers: { "openai-codex": { enabled: false } } }));
   await _readHandler(handlers, "session_start")({}, ctx);
-  assert.equal(statuses.has("pi-usage.usage"), false);
+  assert.equal(statuses.has("pi-usage.quota"), false);
+});
+
+test("omits the status entry with display.status false, but keeps /usage and notifies config problems", async (t) => {
+  const { configPath, handlers, statuses, notes, commands, ctx } = await _start(t, {
+    display: { status: false },
+    tokenSpeed: true,
+    providers: { zai: { display: "blue" } },
+  });
+  await _settle();
+  assert.equal(statuses.has("pi-usage.quota"), false);
+  assert.deepEqual(notes, [
+    'pi-usage: Unknown key "tokenSpeed".',
+    'pi-usage: Invalid value for "providers.zai.display": "blue". Use an object.',
+  ]);
+  await _usageCommand(commands).handler("", {
+    ...ctx,
+    mode: "print",
+    modelRegistry: { ...ctx.modelRegistry, getAvailable: () => [ctx.model] },
+  });
+  assert.match(notes.at(-1) ?? "", /42% used/u);
+
+  await writeFile(configPath, JSON.stringify({}));
+  notes.length = 0;
+  await _readHandler(handlers, "session_start")({}, ctx);
+  await _settle();
+  assert.equal(statuses.get("pi-usage.quota"), "42%/5h");
+  assert.deepEqual(notes, []);
+});
+
+test("formats the speed and joins the status windows as the configuration sets", async (t) => {
+  const usage = {
+    rate_limit: {
+      primary_window: { used_percent: 42, limit_window_seconds: 18000, reset_after_seconds: 3_600 },
+      secondary_window: { used_percent: 10, limit_window_seconds: 604_800, reset_after_seconds: 2 * 86_400 },
+    },
+  };
+  const { handlers, statuses, ctx } = await _start(
+    t,
+    {
+      speed: { enabled: true, format: "{value} t/s", color: "orange" },
+      windows: ["fiveHour", "weekly"],
+      display: { separator: " · ", resetFormat: "clock" },
+    },
+    () => Promise.resolve(usage),
+  );
+  const theme = {
+    fg: (color: string, text: string) => `${color}:${text}`,
+    style: (text: string, { fg }: { fg: unknown }) => `${JSON.stringify(fg)}:${text}`,
+  };
+  await _readHandler(handlers, "session_start")({}, { ...ctx, ui: { ...ctx.ui, theme } });
+  _measureSpeed(t, handlers);
+  assert.equal(statuses.get("pi-usage.tps"), `${JSON.stringify(rgbColor(255, 165, 0))}:50 t/s`);
+  const clock = (seconds: number) =>
+    new Date(Date.now() + seconds * 1_000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const weekdayClock = (seconds: number) =>
+    new Date(Date.now() + seconds * 1_000).toLocaleTimeString(undefined, {
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  assert.equal(statuses.get("pi-usage.quota"), `dim:42%/5h ↺${clock(3_600)} · dim:10%/W ↺${weekdayClock(2 * 86_400)}`);
+});
+
+test("orders the /usage providers without the active one first when it is not pinned", async (t) => {
+  const { configPath, handlers, commands, notes, ctx } = await _start(t, {
+    providerOrder: ["copilot"],
+    display: { pinActiveProvider: false },
+  });
+  const models = [ctx.model, { id: "gpt-5", provider: "github-copilot" }];
+  const order = async () => {
+    notes.length = 0;
+    await _usageCommand(commands).handler("", {
+      ...ctx,
+      mode: "print",
+      modelRegistry: { ...ctx.modelRegistry, getAvailable: () => models },
+    });
+    const text = notes.at(-1) ?? "";
+    return ["GitHub Copilot", "Codex"].sort((a, b) => text.indexOf(a) - text.indexOf(b));
+  };
+  assert.deepEqual(await order(), ["GitHub Copilot", "Codex"]);
+  await writeFile(configPath, JSON.stringify({ providerOrder: ["copilot"] }));
+  await _readHandler(handlers, "session_start")({}, ctx);
+  assert.deepEqual(await order(), ["Codex", "GitHub Copilot"]);
 });
 
 test("does not wait for the usage request before the session or model switch goes on", async (t) => {
@@ -75,10 +140,10 @@ test("does not wait for the usage request before the session or model switch goe
   const { handlers, statuses, ctx } = await _start(t, {}, () => request.promise);
   // Both handlers return while the request is still open.
   await _readHandler(handlers, "model_select")({}, ctx);
-  assert.equal(statuses.has("pi-usage.usage"), false);
+  assert.equal(statuses.has("pi-usage.quota"), false);
   request.resolve(_usage(42));
   await _settle();
-  assert.equal(statuses.get("pi-usage.usage"), "42%/5h");
+  assert.equal(statuses.get("pi-usage.quota"), "42%/5h");
 });
 
 test("stops refreshing after a shutdown during the first request", async (t) => {
@@ -99,7 +164,7 @@ test("stops refreshing after a shutdown during the first request", async (t) => 
   request.resolve(_usage(42));
   await _settle();
   assert.equal(calls, 1);
-  assert.equal(statuses.has("pi-usage.usage"), false);
+  assert.equal(statuses.has("pi-usage.quota"), false);
 });
 
 test("keeps the newest of two overlapping refreshes", async (t) => {
@@ -112,7 +177,7 @@ test("keeps the newest of two overlapping refreshes", async (t) => {
   await _settle();
   first.resolve(_usage(10));
   await _settle();
-  assert.equal(statuses.get("pi-usage.usage"), "60%/5h");
+  assert.equal(statuses.get("pi-usage.quota"), "60%/5h");
 });
 
 test("shows the panel within the terminal width, refreshes on r and closes on Esc", async (t) => {
@@ -249,12 +314,14 @@ async function _start(
     },
   } as unknown as ExtensionAPI);
   const statuses = new Map<string, string>();
+  const notes: string[] = [];
   const ctx = {
     stale: false,
     hasUI: true,
     modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "test" }) },
     ui: {
       theme: { fg: (_: string, text: string) => text, style: (text: string) => text },
+      notify: (text: string) => notes.push(text),
       setStatus: (key: string, text?: string) => {
         if (text === undefined) {
           statuses.delete(key);
@@ -277,7 +344,36 @@ async function _start(
   });
   t.after(() => _readHandler(handlers, "session_shutdown")());
   await _readHandler(handlers, "session_start")({}, ctx);
-  return { configPath, handlers, commands, statuses, ctx };
+  return { configPath, handlers, commands, statuses, notes, ctx };
+}
+
+/** Streams 50 tokens in two seconds, so that the final speed of a response with 100 output tokens is 50. */
+function _measureSpeed(t: TestContext, handlers: Map<string, Handler>) {
+  const assistant = (usage?: { output: number }) => ({ role: "assistant", usage });
+  const clock = t.mock.method(performance, "now", () => 0);
+  _readHandler(handlers, "message_update")({ message: assistant(), assistantMessageEvent: { type: "start" } });
+  _readHandler(
+    handlers,
+    "message_update",
+  )({
+    message: assistant(),
+    assistantMessageEvent: { type: "text_delta", delta: "a" },
+  });
+  clock.mock.mockImplementation(() => 2_000);
+  _readHandler(
+    handlers,
+    "message_update",
+  )({
+    message: assistant(),
+    assistantMessageEvent: { type: "text_delta", delta: "b" },
+  });
+  _readHandler(handlers, "message_end")({ message: assistant({ output: 100 }) });
+}
+
+function _usageCommand(commands: Map<string, Command>): Command {
+  const command = commands.get("usage");
+  assert.ok(command);
+  return command;
 }
 
 function _usage(percent: number) {

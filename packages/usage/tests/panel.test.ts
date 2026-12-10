@@ -28,7 +28,8 @@ test("names plans in title case", () => {
 test("draws bars in the provider color and switches to the warning colors near the limit", () => {
   const display: NonNullable<PanelEntry["display"]> = {
     barColor: "accent",
-    quotaColors: { normal: "dim", warning: { at: 80, color: "warning" }, critical: { at: 90, color: "error" } },
+    barWidth: 10,
+    colors: { normal: "dim", warning: { at: 80, color: "warning" }, critical: { at: 90, color: "error" } },
   };
   const entry: PanelEntry = {
     name: "Claude",
@@ -49,7 +50,9 @@ test("draws bars in the provider color and switches to the warning colors near t
     bars.map((line) => line.match(/^<(\w+)>/u)?.[1]),
     ["accent", "warning", "error"],
   );
-  const plain = renderEntry({ ...entry, display: { ...display, quotaColors: false } }, theme, 80);
+  // Half of a bar of width 10 is five characters.
+  assert.equal(bars[0]?.match(/█+/u)?.[0]?.length, 5);
+  const plain = renderEntry({ ...entry, display: { ...display, colors: false } }, theme, 80);
   assert.ok(plain.filter((line) => line.includes("% used")).every((line) => line.startsWith("<accent>")));
 });
 
