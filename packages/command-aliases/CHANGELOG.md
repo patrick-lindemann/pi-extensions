@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- Target commands can include preset arguments (for example `"th": "thinking high"`).
+- Alias entries accept an object form `{ "target": "...", "description": "..." }` for custom autocomplete descriptions.
+- Project-local `.pi/command-aliases.json` overrides and unknown-key warnings.
+
 ## [0.1.2] - 2026-12-10
 
 ### Changed

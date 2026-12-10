@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { rgbColor } from "@earendil-works/pi-tui";
-import type { QuotaDisplay } from "../src/config/config.ts";
-import { formatQuota } from "../src/status.ts";
+import type { Display } from "../src/config/config.ts";
+import { formatQuota, formatReset } from "../src/status.ts";
 import type { Snapshot, WindowSpec } from "../src/usage.ts";
 
 const theme: Pick<Theme, "fg" | "style"> = {
@@ -14,11 +14,14 @@ const theme: Pick<Theme, "fg" | "style"> = {
     return `${JSON.stringify(fg)}:${text}`;
   },
 };
-const display: QuotaDisplay = {
+const display: Display = {
   barColor: "accent",
+  barWidth: 30,
+  separator: " ",
+  resetFormat: "compact",
   windows: ["fiveHour"],
   format: "{percent}%",
-  quotaColors: {
+  colors: {
     normal: "lightgray",
     warning: { at: 70, color: "#fe9800" },
     critical: { at: 85, color: "accent" },
@@ -43,19 +46,43 @@ test("applies named, hex and Pi theme colors at the configured thresholds", () =
 });
 
 test("renders quota text without coloring when colors are disabled", () => {
-  assert.equal(formatQuota(_snapshot({ fiveHour: 95 }), profile, { ...display, quotaColors: false }, theme), "95%");
+  assert.equal(formatQuota(_snapshot({ fiveHour: 95 }), profile, { ...display, colors: false }, theme), "95%");
 });
 
-test("shows the profile's status windows unless the configuration selects windows", () => {
-  const plain: QuotaDisplay = {
+test("shows the profile's status windows unless the configuration selects windows, joined by the separator", () => {
+  const plain: Display = {
     barColor: "accent",
+    barWidth: 30,
+    separator: " ",
+    resetFormat: "compact",
     format: "{percent}%/{label}",
-    quotaColors: false,
+    colors: false,
   };
   const snapshot = _snapshot({ fiveHour: 10, weekly: 20, fable: 30 });
   assert.equal(formatQuota(snapshot, profile, plain, theme), "10%/5h 30%/F");
   assert.equal(formatQuota(snapshot, profile, { ...plain, windows: ["weekly", "fiveHour"] }, theme), "20%/W 10%/5h");
   assert.equal(formatQuota(snapshot, profile, { ...plain, windows: [] }, theme), undefined);
+  assert.equal(formatQuota(snapshot, profile, { ...plain, separator: " · " }, theme), "10%/5h · 30%/F");
+});
+
+test("formats the reset time as a countdown, a clock time, or both", (t) => {
+  const now = Date.UTC(2026, 11, 7, 14, 0);
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const soon = { resetAt: now + (1 * 3_600 + 12 * 60) * 1_000 };
+  assert.equal(formatReset(soon, "compact"), "1h12m");
+  assert.equal(
+    formatReset(soon, "clock"),
+    new Date(soon.resetAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
+  );
+  assert.equal(formatReset(soon, "both"), `1h12m (${formatReset(soon, "clock")})`);
+  // A reset more than a day away names its weekday, because the time alone would be ambiguous.
+  const later = { resetAt: now + (3 * 86_400 + 4 * 3_600) * 1_000 };
+  assert.equal(
+    formatReset(later, "clock"),
+    new Date(later.resetAt).toLocaleTimeString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }),
+  );
+  assert.equal(formatReset(later, "both"), `3d4h (${formatReset(later, "clock")})`);
+  assert.equal(formatReset({}, "both"), undefined);
 });
 
 function _snapshot(percents: Record<string, number>): Snapshot {

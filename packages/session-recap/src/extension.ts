@@ -1,15 +1,14 @@
 import { statSync, utimesSync } from "node:fs";
 import type { Api, AssistantMessage, Context, Model } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { type Component, Container, Text, type TUI } from "@earendil-works/pi-tui";
-import { loadConfig } from "./config.ts";
+import type { ExtensionAPI, ExtensionContext, ThemeColor } from "@earendil-works/pi-coding-agent";
+import { type Component, Container, parseColor, Text, type TUI } from "@earendil-works/pi-tui";
+import { type DisplayConfig, defaultConfig, loadConfig } from "./config.ts";
 import { buildRecapContext, hasMeaningfulActivity, type RecapContext } from "./context.ts";
 
 const RECAP_KEY = "session-recap";
-const MAX_TOKENS = 256;
 const POST_TURN_DEBOUNCE_MS = 3000;
 const RESUME_DELAY_MS = 300;
-const PROMPT =
+const DEFAULT_PROMPT =
   "The user stepped away and is coming back. Write exactly 1-3 short sentences. " +
   "Start by stating the high-level task — what they are building or debugging, not " +
   "implementation details. Next: the concrete next step. Skip status reports and commit recaps.";
@@ -32,6 +31,18 @@ function extractText(message: AssistantMessage): string {
     .join(" ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function applyColor(ctx: ExtensionContext, text: string, color: string, fallback: ThemeColor): string {
+  const theme = ctx.ui.theme;
+  if (/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color) && typeof theme.style === "function") {
+    return theme.style(text, { fg: parseColor(color) });
+  }
+  try {
+    return theme.fg(color as ThemeColor, text);
+  } catch {
+    return theme.fg(fallback, text);
+  }
 }
 
 /** Returns the TUI that renders extension widgets, or `undefined` outside the interactive terminal. */
@@ -57,17 +68,22 @@ export function clearRecap(ctx: ExtensionContext): void {
 }
 
 /**
- * Shows a recap with the header "✦ recap". In fullscreen mode it goes at the end of the scrollable
- * transcript, otherwise into a widget above the editor. `clearRecap` removes it.
+ * Shows a recap using `display` settings. With `placement: "auto"`, fullscreen mode places it at the
+ * end of the scrollable transcript and regular mode places it above the editor. `clearRecap` removes it.
  */
-export function showRecap(ctx: ExtensionContext, recap: string): void {
-  const theme = ctx.ui.theme;
-  const header = theme.fg("accent", theme.bold("✦ recap"));
-  const body = theme.fg("dim", recap);
+export function showRecap(ctx: ExtensionContext, recap: string, display: DisplayConfig = defaultConfig.display): void {
+  const header = applyColor(ctx, ctx.ui.theme.bold(display.header), display.headerColor, "accent");
+  const body = applyColor(ctx, recap, display.bodyColor, "dim");
+  if (display.placement === "aboveEditor" || display.placement === "belowEditor") {
+    ctx.ui.setWidget(RECAP_KEY, [header, body], { placement: display.placement });
+    return;
+  }
   const tui = findTui(ctx);
   // Pi mounts the scrollable document as its first TUI child.
   const document = tui?.children[0];
-  if (tui?.mode !== "fullscreen" || !(document instanceof Container)) {
+  const useTranscript =
+    document instanceof Container && (display.placement === "transcript" || tui?.mode === "fullscreen");
+  if (!useTranscript) {
     ctx.ui.setWidget(RECAP_KEY, [header, body], { placement: "aboveEditor" });
     return;
   }
@@ -75,7 +91,7 @@ export function showRecap(ctx: ExtensionContext, recap: string): void {
   content.addChild(new Text(header, 1, 0));
   content.addChild(new Text(body, 1, 0));
   const transcriptRecap: Component = {
-    render: (width) => (tui.mode === "fullscreen" ? content.render(width) : []),
+    render: (width) => (display.placement === "transcript" || tui?.mode === "fullscreen" ? content.render(width) : []),
     invalidate: () => content.invalidate(),
   };
   document.addChild(transcriptRecap);
@@ -92,7 +108,7 @@ export function showRecap(ctx: ExtensionContext, recap: string): void {
 }
 
 export function registerExtension(pi: ExtensionAPI, path?: string): void {
-  const { config, errors } = loadConfig(path);
+  let { config } = loadConfig(path);
   let idleTimer: NodeJS.Timeout | undefined;
   let awayTimer: NodeJS.Timeout | undefined;
   let postTurnTimer: NodeJS.Timeout | undefined;
@@ -112,7 +128,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
   function warn(ctx: ExtensionContext, message: string): void {
     if (!warned) {
       warned = true;
-      ctx.ui.notify(`session-recap: ${message}, so the session's model writes the recap`, "warning");
+      ctx.ui.notify(`pi-session-recap: ${message}, so the session's model writes the recap`, "warning");
     }
   }
 
@@ -137,8 +153,9 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     ctx: ExtensionContext,
     signal: AbortSignal,
   ): Promise<AssistantMessage> {
+    const instruction = config.prompt ?? DEFAULT_PROMPT;
     const prompt =
-      (recapContext.broaderContext ? `Broader session context:\n${recapContext.broaderContext}\n\n` : "") + PROMPT;
+      (recapContext.broaderContext ? `Broader session context:\n${recapContext.broaderContext}\n\n` : "") + instruction;
     const context: Context = {
       systemPrompt: "",
       messages: [
@@ -150,7 +167,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
       .streamSimple(model, context, {
         signal,
         cacheRetention: "none",
-        maxTokens: MAX_TOKENS,
+        maxTokens: config.maxTokens,
         sessionId: ctx.sessionManager.getSessionId(),
       })
       .result();
@@ -231,11 +248,11 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
       return;
     }
     const projection = ctx.sessionManager.buildSessionProjection();
-    if (reason !== "manual" && !hasMeaningfulActivity(projection.entries)) {
+    if (reason !== "manual" && !hasMeaningfulActivity(projection.entries, config.triggers.minAssistantWords)) {
       return;
     }
     const branch = ctx.sessionManager.getBranch();
-    const recapContext = buildRecapContext(projection.entries, branch);
+    const recapContext = buildRecapContext(projection.entries, branch, config.context);
     if (recapContext.messages.length === 0 && !recapContext.broaderContext) {
       return;
     }
@@ -251,7 +268,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
       const saved = latest?.type === "custom" ? (latest.data as Partial<SavedRecap> | undefined) : undefined;
       if (typeof saved?.text === "string") {
         lastDraftedContext = fingerprint;
-        showRecap(ctx, saved.text);
+        showRecap(ctx, saved.text, config.display);
         return;
       }
     }
@@ -259,7 +276,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     cancelActive();
     const controller = new AbortController();
     activeController = controller;
-    const showStatus = reason === "manual" || reason === "idle";
+    const showStatus = config.display.showStatus && (reason === "manual" || reason === "idle");
     if (showStatus) {
       ctx.ui.setStatus(RECAP_KEY, ctx.ui.theme.fg("dim", "✦ drafting recap…"));
     }
@@ -272,6 +289,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
       const current = buildRecapContext(
         ctx.sessionManager.buildSessionProjection().entries,
         ctx.sessionManager.getBranch(),
+        config.context,
       );
       if (JSON.stringify(current) !== fingerprint) {
         return;
@@ -283,10 +301,10 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
       if (!agentActive) {
         saveRecap(ctx, recap);
       }
-      showRecap(ctx, recap.text);
+      showRecap(ctx, recap.text, config.display);
     } catch (error) {
       if (!controller.signal.aborted) {
-        ctx.ui.notify(`session-recap: ${(error as Error).message}`, "error");
+        ctx.ui.notify(`pi-session-recap: ${(error as Error).message}`, "error");
       }
     } finally {
       if (activeController === controller) {
@@ -299,10 +317,10 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
   }
 
   function tryAwayRecap(ctx: ExtensionContext): void {
-    if (!config.enabled || !ctx.hasUI || !isBlurred) {
+    if (!config.triggers.enabled || !ctx.hasUI || !isBlurred) {
       return;
     }
-    if (agentActive && !config.duringActive) {
+    if (agentActive && !config.triggers.duringActive) {
       awayRecapPending = true;
       return;
     }
@@ -315,14 +333,14 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     focusEventsSeen = true;
     isBlurred = true;
     clearIdleTimer();
-    if (!config.enabled) {
+    if (!config.triggers.enabled) {
       return;
     }
     clearAwayTimer();
     awayTimer = setTimeout(() => {
       awayTimer = undefined;
       tryAwayRecap(ctx);
-    }, config.awaySeconds * 1000);
+    }, config.triggers.awaySeconds * 1000);
   }
 
   // A recap that is in flight continues, so that it lands as the user returns.
@@ -336,7 +354,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
   }
 
   function attachFocusReporting(ctx: ExtensionContext): void {
-    if (focusEnabled || !config.focusReporting || ctx.mode !== "tui") {
+    if (focusEnabled || !config.triggers.focusReporting || ctx.mode !== "tui") {
       return;
     }
     if (!process.stdout.isTTY || !process.stdin.isTTY) {
@@ -377,7 +395,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
   }
 
   pi.on("turn_end", (_event, ctx) => {
-    if (!config.enabled || !ctx.hasUI) {
+    if (!config.triggers.enabled || !ctx.hasUI) {
       return;
     }
     // The debounce skips a turn_end that the next turn_start of the same run follows at once.
@@ -395,7 +413,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
         if (!focusEventsSeen) {
           void generateAndShow(ctx, "idle");
         }
-      }, config.idleSeconds * 1000);
+      }, config.triggers.idleSeconds * 1000);
     }
   });
 
@@ -452,11 +470,17 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     clearTimeout(resumeTimer);
     resumeTimer = undefined;
     cancelActive();
-    for (const error of errors) {
-      ctx.ui.notify(`session-recap: ${error}`, "error");
+    const loaded = loadConfig(path);
+    config = loaded.config;
+    for (const warning of loaded.warnings) {
+      ctx.ui.notify(`pi-session-recap: ${warning}`, "warning");
     }
-    attachFocusReporting(ctx);
-    if (!config.enabled || !ctx.hasUI) {
+    if (!config.triggers.focusReporting && focusEnabled) {
+      detachFocusReporting();
+    } else {
+      attachFocusReporting(ctx);
+    }
+    if (!config.triggers.enabled || !config.triggers.onResume || !ctx.hasUI) {
       return;
     }
     // Pi reports a session opened from the command line as "startup". A fresh session has no

@@ -4,21 +4,24 @@ Define aliases for Pi slash commands. Aliases also work for built-in commands su
 
 ## Configure
 
-Create `~/.pi/agent/command-aliases.json`. Each key is an alias, and each value is the command it runs:
+Create `~/.pi/agent/command-aliases.json` (and optionally `.pi/command-aliases.json` in a project to add or override aliases). Each key is an alias, and each value is the target command string (with optional arguments) or an object with `target` and `description`:
 
 ```json
 {
   "aliases": {
-    "effort": "thinking",
-    "exit": "quit",
+    "th": "thinking high",
+    "fast": {
+      "target": "model alias/fast",
+      "description": "Switch to fast model alias"
+    },
     "clear": "new"
   }
 }
 ```
 
-Arguments pass through, so `/effort high` runs `/thinking high`. Names may start with a slash. Run `/reload` after you change the file. Pi shows an error at session start if the file is not valid.
+Extra arguments pass through, so `/effort high` runs `/thinking high`. Names may start with a slash. Run `/reload` after you change the file. Pi shows a warning at session start if the file has invalid or unknown settings.
 
-The aliases appear in the `/` command menu as "Alias for /…".
+The aliases appear in the `/` command menu with their `description` or "Alias for /…".
 
 ## Limits
 

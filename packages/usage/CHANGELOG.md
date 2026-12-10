@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `display.status: false` hides the usage from the status line. `/usage` still works.
+- `display.separator` sets the text between two status windows, `display.resetFormat` shows `{reset}` as a countdown (`compact`), the local clock time (`clock`) or both (`both`), and `display.barWidth` sets the width of the `/usage` bars.
+- `display.pinActiveProvider: false` orders the `/usage` tabs by `providerOrder` without the provider of the active model first.
+- `speed` accepts an object with `enabled`, `format` (default `TPS{value}`) and `color` (default `dim`) next to `true` and `false`.
+- At the start of a session, pi shows a warning for each unknown key and each invalid value of `usage.json`. An invalid value falls back to its default.
+
+### Changed
+
+- **Breaking:** the settings of the status entry moved into `display`: `format`, `barColor` and `quotaColors` (now `colors`) are keys of `display`, and `tokenSpeed` is now `speed`. The root keys `format`, `barColor`, `quotaColors` and `tokenSpeed` are no longer read. Under `providers`, the settings `format`, `separator`, `resetFormat`, `barColor` and `colors` are keys of a `display` object. `windows` and `groups` stay where they were. See the README for the new structure.
+
+### Removed
+
+- The `usage-footer.json` of earlier versions as a fallback file. The extension reads only `usage.json`.
+
 ## [0.3.1] - 2026-12-07
 
 ### Added

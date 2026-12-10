@@ -52,6 +52,9 @@ export async function routeAlias(
     const reason = selected
       ? `preset ${selected.id}, its parents and the default preset have no model for alias "${alias}"`
       : `no preset applies to provider "${provider}"`;
+    if (config.onMissingAlias === "error") {
+      throw new Error(`pi-model-aliases: ${reason}.`);
+    }
     if (!current || current.api === "virtual" || current.provider === ALIAS_PROVIDER) {
       throw new Error(`pi-model-aliases: ${reason}, and the session's model cannot stand in.`);
     }
@@ -148,8 +151,8 @@ function applyDefaultAlias(
  * alias and tell the main session about the aliases. Reads `model-aliases.json` from Pi's agent
  * directory once, when the extension loads.
  */
-export function registerExtension(pi: ExtensionAPI): void {
-  const { config, errors } = loadConfig();
+export function registerExtension(pi: ExtensionAPI, paths?: string | readonly string[]): void {
+  const { config, warnings } = loadConfig(paths);
   const global = globalThis as { [OWNER_KEY]?: Owner };
 
   pi.on("tool_call", (event, ctx) => {
@@ -228,7 +231,7 @@ export function registerExtension(pi: ExtensionAPI): void {
   pi.on("session_start", (_event, ctx) => {
     session = ctx;
     restore(ctx);
-    const problems = [...errors];
+    const problems = [...warnings];
     for (const [name, agent] of loadAgents(ctx.cwd)) {
       if (agent.alias !== undefined && !config.aliases.includes(agent.alias)) {
         const fallback = config.defaultAlias ? `, so it uses ${config.defaultAlias}` : "";
@@ -236,10 +239,13 @@ export function registerExtension(pi: ExtensionAPI): void {
       }
     }
     for (const problem of problems) {
-      ctx.ui.notify(`pi-model-aliases: ${problem}`, "error");
+      ctx.ui.notify(`pi-model-aliases: ${problem}`, "warning");
     }
     for (const gap of findGaps(config)) {
       ctx.ui.notify(`pi-model-aliases: ${gap}`, "warning");
+    }
+    if (!config.checkCatalogOnStart) {
+      return;
     }
     // Providers can still be discovering their models at startup, so the check waits for a refresh.
     // The session can end before the refresh does, and its context then throws: nothing is reported.
@@ -266,14 +272,24 @@ export function registerExtension(pi: ExtensionAPI): void {
   pi.on("before_agent_start", (event, ctx) => {
     const sections = event.systemPromptOptions.sections;
     const selected = selectPreset(config, applied, ctx.model?.provider);
-    if (!selected) {
+    if (!selected || config.prompt === false) {
       delete sections[PROMPT_SECTION];
       return;
     }
     const aliases = config.aliases.flatMap((alias) => {
       const target = findTarget(config, selected.id, alias);
-      return target ? [`${alias} (${formatTarget(target)})`] : [];
+      if (!target) {
+        return [];
+      }
+      const description = config.aliasDescriptions.get(alias);
+      return [`${alias} (${formatTarget(target)}${description ? ` — ${description}` : ""})`];
     });
+    if (typeof config.prompt === "string") {
+      sections[PROMPT_SECTION] = config.prompt
+        .replaceAll("{aliases}", aliases.join(", "))
+        .replaceAll("{defaultAlias}", config.defaultAlias ?? "");
+      return;
+    }
     const fallback = config.defaultAlias
       ? ` Without a model, a subagent uses its agent file's alias, else ${config.defaultAlias}.`
       : "";

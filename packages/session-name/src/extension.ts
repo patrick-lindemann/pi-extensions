@@ -1,76 +1,16 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Api, AssistantMessage, Context, Model } from "@earendil-works/pi-ai";
-import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { type Config, defaultConfig, loadConfig } from "./config.ts";
 
-const MODEL_NAME = /^[^/\s]+\/\S.*$/;
-const PROMPT_LIMIT = 1000;
+export { type Config, defaultConfig, loadConfig } from "./config.ts";
+
 const MAX_TOKENS = 64;
-
-export type Config = {
-  /** `provider/id` of the model that writes the title, or `null` for the session's model. */
-  model: string | null;
-  maxWords: number;
-  maxLength: number;
-  notify: boolean;
-};
-
-export const defaultConfig: Config = { model: null, maxWords: 6, maxLength: 60, notify: true };
-
-/**
- * Reads the config from a JSON file.
- *
- * The file holds an object with the optional keys `model`, `maxWords`, `maxLength` and `notify`.
- * A missing file yields `defaultConfig`. An invalid value keeps its default and is reported in `errors`.
- *
- * @param path Path to the JSON file. Defaults to `session-name.json` in Pi's agent directory.
- */
-export function loadConfig(path = join(getAgentDir(), "session-name.json")): { config: Config; errors: string[] } {
-  const config: Config = { ...defaultConfig };
-  const errors: string[] = [];
-  let raw: string;
-  try {
-    raw = readFileSync(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      errors.push(`cannot read ${path}: ${(error as Error).message}`);
-    }
-    return { config, errors };
-  }
-  let data: unknown;
-  try {
-    data = JSON.parse(raw);
-  } catch (error) {
-    errors.push(`invalid JSON in ${path}: ${(error as Error).message}`);
-    return { config, errors };
-  }
-  if (typeof data !== "object" || data === null || Array.isArray(data)) {
-    errors.push(`${path} must contain a JSON object`);
-    return { config, errors };
-  }
-  const { model, maxWords, maxLength, notify } = data as Record<string, unknown>;
-  if (model === null || (typeof model === "string" && MODEL_NAME.test(model))) {
-    config.model = model;
-  } else if (model !== undefined) {
-    errors.push(`"model" must be "provider/id" or null, not ${JSON.stringify(model)}`);
-  }
-  for (const [key, value] of [
-    ["maxWords", maxWords],
-    ["maxLength", maxLength],
-  ] as const) {
-    if (typeof value === "number" && Number.isInteger(value) && value > 0) {
-      config[key] = value;
-    } else if (value !== undefined) {
-      errors.push(`"${key}" must be a positive integer, not ${JSON.stringify(value)}`);
-    }
-  }
-  if (typeof notify === "boolean") {
-    config.notify = notify;
-  } else if (notify !== undefined) {
-    errors.push(`"notify" must be true or false, not ${JSON.stringify(notify)}`);
-  }
-  return { config, errors };
-}
+const DEFAULT_PROMPT = [
+  "Write a title of at most {maxWords} words for the conversation that starts with the user's message.",
+  "The title names the task. Do not answer the message or carry out the task.",
+  "Write the title in the language of the message.",
+  "Reply with the title only, without quotes and without punctuation at the end.",
+].join(" ");
 
 function findFirstLine(text: string): string {
   return text.split("\n").find((line) => line.trim()) ?? "";
@@ -126,9 +66,12 @@ function extractText(content: string | readonly { type: string; text?: string }[
 }
 
 export function registerExtension(pi: ExtensionAPI, path?: string): void {
-  const { config, errors } = loadConfig(path);
+  let config: Config = { ...defaultConfig };
   let controller: AbortController | undefined;
   let prompted = false;
+  let userTurns = 0;
+  let renamedAfterTurns = false;
+  let lastGeneratedName: string | undefined;
   let warned = false;
 
   function warn(ctx: ExtensionContext, message: string): void {
@@ -154,14 +97,10 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
   }
 
   async function requestTitle(model: Model<Api>, prompt: string, ctx: ExtensionContext, signal: AbortSignal) {
+    const template = config.prompt ?? DEFAULT_PROMPT;
     const context: Context = {
-      systemPrompt: [
-        `Write a title of at most ${config.maxWords} words for the conversation that starts with the user's message.`,
-        "The title names the task. Do not answer the message or carry out the task.",
-        "Write the title in the language of the message.",
-        "Reply with the title only, without quotes and without punctuation at the end.",
-      ].join(" "),
-      messages: [{ role: "user", content: prompt.slice(0, PROMPT_LIMIT), timestamp: Date.now() }],
+      systemPrompt: template.replaceAll("{maxWords}", String(config.maxWords)),
+      messages: [{ role: "user", content: prompt.slice(0, config.maxInputChars), timestamp: Date.now() }],
     };
     try {
       const message = await ctx.modelRegistry.streamSimple(model, context, { maxTokens: MAX_TOKENS, signal }).result();
@@ -197,32 +136,64 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     return fallback && (await requestTitle(fallback, prompt, ctx, signal)).title;
   }
 
-  async function nameSession(prompt: string, ctx: ExtensionContext, overwrite: boolean): Promise<void> {
+  async function nameSession(
+    prompt: string,
+    ctx: ExtensionContext,
+    mode: "initial" | "auto-rename" | "manual",
+  ): Promise<void> {
     controller?.abort();
     controller = new AbortController();
     const { signal } = controller;
     const sessionId = ctx.sessionManager.getSessionId();
-    const title = (await generateTitle(prompt, ctx, signal)) ?? heuristicTitle(prompt, config.maxLength);
+    const generated = await generateTitle(prompt, ctx, signal);
+    const title = generated ?? (config.fallbackToHeuristic ? heuristicTitle(prompt, config.maxLength) : undefined);
     // The signal check comes first because the context of a replaced session throws on use.
     if (signal.aborted || ctx.sessionManager.getSessionId() !== sessionId || !title) {
       return;
     }
-    if (!overwrite && pi.getSessionName()) {
+    const currentName = pi.getSessionName();
+    if (mode === "initial" && currentName) {
+      return;
+    }
+    if (mode === "auto-rename" && currentName && currentName !== lastGeneratedName) {
       return;
     }
     pi.setSessionName(title);
+    lastGeneratedName = title;
     if (config.notify) {
       ctx.ui.notify(`Session named: ${title}`, "info");
     }
+  }
+
+  function collectUserPrompts(ctx: ExtensionContext, latestPrompt: string): string {
+    const prompts: string[] = [];
+    for (const entry of ctx.sessionManager.getBranch()) {
+      if (entry.type === "message" && entry.message.role === "user") {
+        const text = extractText(entry.message.content).trim();
+        if (text) {
+          prompts.push(text);
+        }
+      }
+    }
+    const trimmed = latestPrompt.trim();
+    if (trimmed && prompts.at(-1) !== trimmed) {
+      prompts.push(trimmed);
+    }
+    return prompts.join("\n");
   }
 
   pi.on("session_start", (_event, ctx) => {
     controller?.abort();
     controller = undefined;
     prompted = false;
+    userTurns = 0;
+    renamedAfterTurns = false;
+    lastGeneratedName = undefined;
     warned = false;
-    for (const error of errors) {
-      ctx.ui.notify(`pi-session-name: ${error}`, "error");
+    const loaded = loadConfig(path);
+    config = loaded.config;
+    for (const warning of loaded.warnings) {
+      ctx.ui.notify(`pi-session-name: ${warning}`, "warning");
     }
   });
 
@@ -231,15 +202,30 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
   });
 
   pi.on("before_agent_start", (event, ctx) => {
-    if (prompted || event.messageType !== "user" || !event.prompt.trim()) {
+    if (event.messageType !== "user" || !event.prompt.trim()) {
       return;
     }
-    prompted = true;
-    if (pi.getSessionName()) {
+    userTurns++;
+    if (!prompted) {
+      prompted = true;
+      if (pi.getSessionName()) {
+        return;
+      }
+      // The turn does not wait for the title. Errors of a session that ended meanwhile are of no use.
+      nameSession(event.prompt, ctx, "initial").catch(() => {});
       return;
     }
-    // The turn does not wait for the title. Errors of a session that ended meanwhile are of no use.
-    nameSession(event.prompt, ctx, false).catch(() => {});
+    if (config.renameAfterTurns > 0 && !renamedAfterTurns && userTurns === config.renameAfterTurns) {
+      renamedAfterTurns = true;
+      const currentName = pi.getSessionName();
+      if (currentName && currentName !== lastGeneratedName) {
+        return;
+      }
+      const combined = collectUserPrompts(ctx, event.prompt);
+      if (combined) {
+        nameSession(combined, ctx, "auto-rename").catch(() => {});
+      }
+    }
   });
 
   pi.registerCommand("session-name", {
@@ -254,7 +240,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
         ctx.ui.notify("pi-session-name: this branch has no user message to name the session from", "warning");
         return;
       }
-      await nameSession(prompt, ctx, true);
+      await nameSession(prompt, ctx, "manual");
     },
   });
 }

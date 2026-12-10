@@ -22,23 +22,42 @@ Create `~/.pi/agent/session-recap.json`. All keys are optional:
 ```json
 {
   "model": "alias/fast",
-  "awaySeconds": 90,
-  "idleSeconds": 120
+  "maxTokens": 256,
+  "prompt": null,
+  "triggers": {
+    "enabled": true,
+    "awaySeconds": 90,
+    "idleSeconds": 120,
+    "focusReporting": true,
+    "onResume": true,
+    "duringActive": false,
+    "minAssistantWords": 30
+  },
+  "context": {
+    "recentMessages": 30,
+    "includeInitialTask": true,
+    "includeSummary": true
+  },
+  "display": {
+    "header": "✦ recap",
+    "headerColor": "accent",
+    "bodyColor": "dim",
+    "placement": "auto",
+    "showStatus": true
+  }
 }
 ```
 
-| Key | Default | Description |
-| --- | --- | --- |
-| `model` | `null` | The model that writes the recap, as `provider/id`. `null` uses the session's model. |
-| `awaySeconds` | `90` | Seconds out of focus before a recap starts. At least 5. |
-| `idleSeconds` | `120` | Seconds after a turn before a recap starts, if the terminal does not report focus changes. At least 5. |
-| `focusReporting` | `true` | Ask the terminal to report focus changes. With `false`, only the idle delay starts a recap. |
-| `duringActive` | `false` | Write the recap while the agent runs. Such a recap is shown but not saved. |
-| `enabled` | `true` | Write recaps automatically. With `false`, only `/recap` writes one. |
+- `model` (`null`): `provider/id` that writes the recap, or `null` for the session's model. `alias/<name>` works.
+- `maxTokens` (`256`): maximum output tokens for the recap.
+- `prompt` (`null`): custom instruction prompt, or `null` for the built-in prompt.
+- `triggers`: `enabled` (`true`, `false` keeps `/recap` only), `awaySeconds` (`90`, min 5), `idleSeconds` (`120`, min 5), `focusReporting` (`true`), `onResume` (`true`), `duringActive` (`false`), `minAssistantWords` (`30`, `0` disables threshold).
+- `context`: `recentMessages` (`30`), `includeInitialTask` (`true`), `includeSummary` (`true`).
+- `display`: `header` (`"✦ recap"`), `headerColor` (`"accent"`), `bodyColor` (`"dim"`), `placement` (`"auto"`, `"aboveEditor"`, `"belowEditor"`, `"transcript"`), `showStatus` (`true`).
 
-The `alias/<name>` models of [pi-model-aliases](https://www.npmjs.com/package/@patrick-lindemann/pi-model-aliases) work for `model`. If the model is not available or its request fails, the session's model writes the recap, and Pi shows a warning once per session. Pi counts the tokens of the request in the session's usage.
+If the configured model is not available or its request fails, the session's model writes the recap, and Pi shows a warning once per session. Pi counts the tokens of the request in the session's usage.
 
-Run `/reload` after you change the file. Pi shows an error at session start if the file is not valid.
+Changes take effect on the next session start. Pi shows a warning at session start if the file has invalid or unknown settings.
 
 ## Commands
 

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Support project-local `.pi/model-aliases.json` overrides, alias descriptions (`{ "name", "description" }`), `prompt` (`true`/`false`/template), `onMissingAlias` (`"session"` | `"error"`), `checkCatalogOnStart`, and unknown-key warnings.
+
 ## [0.2.0] - 2026-12-10
 
 ### Changed

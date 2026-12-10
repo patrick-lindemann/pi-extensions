@@ -1,21 +1,23 @@
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { parseColor, rgbColor } from "@earendil-works/pi-tui";
 import namedColors from "color-name";
-import type { QuotaDisplay } from "./config/config.ts";
+import type { Display, DisplayColors, ResetFormat } from "./config/config.ts";
 import type { Snapshot, UsageWindow, WindowSpec } from "./usage.ts";
 
+const secondsPerDay = 86_400;
+
 /**
- * Formats the selected quota windows as the extension's status text.
+ * Formats the selected quota windows as the status text.
  * @param snapshot The last successful provider response, if available.
  * @param profile The provider's profile. Unless `display.windows` is set, the status shows the entries marked `status`.
- * @param display Resolved window order, template, and color rules.
+ * @param display Resolved window order, templates, separator and color rules.
  * @param theme Pi's color formatter.
  * @returns Quota text with warning colors, or undefined when no selected window is available.
  */
 export function formatQuota(
   snapshot: Snapshot | undefined,
   profile: readonly WindowSpec[],
-  display: QuotaDisplay,
+  display: Display,
   theme: Pick<Theme, "fg" | "style">,
 ): string | undefined {
   const parts: string[] = [];
@@ -26,14 +28,13 @@ export function formatQuota(
       continue;
     }
     const short = profile.find((spec) => spec.id === id)?.short ?? id;
-    const text = _formatWindow(display.format, short, window);
-    const colors = display.quotaColors;
+    const text = _formatWindow(display.format, short, window, display.resetFormat);
+    const colors = display.colors;
     parts.push(
       colors ? applyColor(theme, text, ...selectColor(colors, window.usedPercent, [colors.normal, "dim"])) : text,
     );
   }
-  // Pi separates its stats with single spaces, so the windows do too.
-  return parts.length ? parts.join(" ") : undefined;
+  return parts.length ? parts.join(display.separator) : undefined;
 }
 
 /**
@@ -44,7 +45,7 @@ export function formatQuota(
  * @returns The configured color and the theme color to use when the configured one is unknown.
  */
 export function selectColor(
-  colors: QuotaDisplay["quotaColors"],
+  colors: false | DisplayColors,
   usedPercent: number,
   normal: [string, ThemeColor],
 ): [string, ThemeColor] {
@@ -89,22 +90,40 @@ export function applyColor(
 /**
  * Formats the time until a window resets.
  * @param window The quota window.
- * @returns A countdown such as `1h12m` or `3d4h`, or undefined when the reset time is unknown.
+ * @param format Whether to show a countdown such as `1h12m` or `3d4h`, the local clock time such as `15:30`, which
+ *   names the weekday when the reset is more than a day away, or both.
+ * @returns The reset time, or undefined when it is unknown.
  */
-export function formatReset(window: Pick<UsageWindow, "resetAt">): string | undefined {
+export function formatReset(window: Pick<UsageWindow, "resetAt">, format: ResetFormat): string | undefined {
   if (!window.resetAt || !Number.isFinite(window.resetAt)) {
     return undefined;
   }
   const seconds = Math.max(0, Math.round((window.resetAt - Date.now()) / 1000));
-  const days = Math.floor(seconds / 86_400);
-  const hours = Math.floor((seconds % 86_400) / 3_600);
+  if (format === "clock") {
+    return _formatClock(window.resetAt, seconds);
+  }
+  const countdown = _formatCountdown(seconds);
+  return format === "both" ? `${countdown} (${_formatClock(window.resetAt, seconds)})` : countdown;
+}
+
+function _formatCountdown(seconds: number): string {
+  const days = Math.floor(seconds / secondsPerDay);
+  const hours = Math.floor((seconds % secondsPerDay) / 3_600);
   const minutes = Math.floor((seconds % 3_600) / 60);
   return days ? `${days}d${hours}h` : hours ? `${hours}h${minutes}m` : `${minutes}m`;
 }
 
-function _formatWindow(template: string, label: string, window: UsageWindow): string {
+function _formatClock(resetAt: number, seconds: number): string {
+  return new Date(resetAt).toLocaleTimeString(undefined, {
+    ...(seconds > secondsPerDay ? { weekday: "short" } : {}),
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function _formatWindow(template: string, label: string, window: UsageWindow, resetFormat: ResetFormat): string {
   const used = Math.round(window.usedPercent);
-  const reset = formatReset(window);
+  const reset = formatReset(window, resetFormat);
   return template
     .replaceAll("{percent}", String(used))
     .replaceAll("{remaining}", String(Math.max(0, 100 - used)))

@@ -47,8 +47,13 @@ With this file, a Claude session uses the `claude` preset and every other provid
 
 ## Configuration
 
-- `aliases` lists the alias names. It is optional and defaults to `["fast", "balanced", "strong"]`. You can use your own names.
+`~/.pi/agent/model-aliases.json` holds the global configuration. An optional `.pi/model-aliases.json` in a project merges over it (top-level keys override; `presets` and `providerPresets` merge by key).
+
+- `aliases` lists the alias names (default `["fast", "balanced", "strong"]`). Each item is a name string or `{ "name": "fast", "description": "quick lookups" }`. Descriptions appear in the orchestrator's system prompt note.
 - `defaultAlias` is the alias for a subagent whose call names no model and whose agent file sets no alias. It is optional and applies to subagents only.
+- `prompt` controls the orchestrator's system prompt note: `true` (default), `false` to disable, or a custom template string supporting `{aliases}` and `{defaultAlias}`.
+- `onMissingAlias` is `"session"` (default, fall back to the session's model with a warning) or `"error"` (throw when no preset sets the alias).
+- `checkCatalogOnStart` (`true` by default) refreshes configured providers at session start and warns about models not in the catalog.
 - `presets` maps each preset ID to a target per alias: `{ "provider": "<provider>", "model": "<model id>", "effort": "<level>" }`. Use the provider and model ID that `pi --list-models` shows. The aliases of one preset can use different providers. `extends` copies another preset's aliases first.
 - `effort` is optional: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Without it, the request keeps the thinking level it asked for. If a model does not offer the level, Pi uses the nearest one it offers.
 - `providerPresets` maps the provider of the session's model to a preset ID. The key `default` covers all other providers.

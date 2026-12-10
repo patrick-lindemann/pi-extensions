@@ -135,29 +135,58 @@ test("hasMeaningfulActivity needs a tool call or 30 words after the last user me
 });
 
 test("loadConfig returns the defaults for a missing file", () => {
-  const { config, errors } = loadConfig(join(tmpdir(), "pi-session-recap-missing", "none.json"));
+  const { config, warnings } = loadConfig(join(tmpdir(), "pi-session-recap-missing", "none.json"));
   assert.deepEqual(config, defaultConfig);
-  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings, []);
 });
 
-test("loadConfig reads valid keys and reports invalid ones", () => {
+test("loadConfig reads grouped keys and reports invalid or unknown ones", () => {
   const values = {
     model: "alias/fast",
-    awaySeconds: 30,
-    idleSeconds: 60,
-    focusReporting: false,
-    duringActive: true,
-    enabled: false,
+    maxTokens: 128,
+    prompt: "One sentence.",
+    triggers: {
+      enabled: false,
+      awaySeconds: 30,
+      idleSeconds: 60,
+      focusReporting: false,
+      onResume: false,
+      duringActive: true,
+      minAssistantWords: 0,
+    },
+    context: {
+      recentMessages: 10,
+      includeInitialTask: false,
+      includeSummary: false,
+    },
+    display: {
+      header: "Recap",
+      headerColor: "#ff0000",
+      bodyColor: "muted",
+      placement: "belowEditor" as const,
+      showStatus: false,
+    },
   };
-  assert.deepEqual(loadConfig(writeConfig(values)), { config: values, errors: [] });
+  assert.deepEqual(loadConfig(writeConfig({ $schema: "https://example.com/s.json", ...values })), {
+    config: values,
+    warnings: [],
+  });
 
   const invalid = loadConfig(
-    writeConfig({ model: "fast", awaySeconds: 1, idleSeconds: "5", focusReporting: 1, duringActive: null }),
+    writeConfig({
+      model: "fast",
+      maxTokens: 0,
+      prompt: "   ",
+      triggers: { awaySeconds: 1, idleSeconds: "5", focusReporting: 1, duringActive: null, bogus: true },
+      context: { recentMessages: 0, includeInitialTask: "no" },
+      display: { placement: "side", showStatus: 1 },
+      extra: 1,
+    }),
   );
   assert.deepEqual(invalid.config, defaultConfig);
-  assert.equal(invalid.errors.length, 5);
-  assert.match(loadConfig(writeConfig("{")).errors[0], /invalid JSON/);
-  assert.match(loadConfig(writeConfig([])).errors[0], /JSON object/);
+  assert.equal(invalid.warnings.length, 13);
+  assert.match(loadConfig(writeConfig("{")).warnings[0], /invalid JSON/);
+  assert.match(loadConfig(writeConfig([])).warnings[0], /JSON object/);
 });
 
 function startExtension(
@@ -333,21 +362,22 @@ test("falls back to the session model once and drops a cut reply", async () => {
     [fast, sessionModel],
   );
   assert.equal(notify.mock.callCount(), 1);
-  assert.match(notify.mock.calls[0].arguments[0], /^session-recap: the request to "alias\/fast" failed/);
+  assert.match(notify.mock.calls[0].arguments[0], /^pi-session-recap: the request to "alias\/fast" failed/);
   assert.equal(appendEntry.mock.callCount(), 0);
 });
 
 test("reports a failed request with the session model as an error", async () => {
   const { commands, ctx, notify } = startExtension({}, { replies: [{ error: new Error("offline") }] });
   await commands.get("recap")?.handler("", ctx);
-  assert.deepEqual(notify.mock.calls[0].arguments, ["session-recap: offline", "error"]);
+  assert.deepEqual(notify.mock.calls[0].arguments, ["pi-session-recap: offline", "error"]);
 });
 
-test("reports config errors at session start", (t) => {
+test("reports config warnings at session start", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { emit, notify } = startExtension({ awaySeconds: 0 });
+  const { emit, notify } = startExtension({ triggers: { awaySeconds: 0 } });
   emit("session_start", { reason: "reload" });
-  assert.match(notify.mock.calls[0].arguments[0], /^session-recap: "awaySeconds"/);
+  assert.match(notify.mock.calls[0].arguments[0], /^pi-session-recap: "triggers\.awaySeconds"/);
+  assert.equal(notify.mock.calls[0].arguments[1], "warning");
 });
 
 test("shows a saved recap on resume without a request while nothing changed", async (t) => {
@@ -396,7 +426,7 @@ test("skips the resume recap while the agent runs and when the activity is too s
 
 test("the idle fallback drafts a recap after idleSeconds when no focus event came", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { emit, requests } = startExtension({ idleSeconds: 10 });
+  const { emit, requests } = startExtension({ triggers: { idleSeconds: 10 } });
   emit("turn_end");
   t.mock.timers.tick(9999);
   emit("turn_end");
@@ -415,7 +445,7 @@ test("the idle fallback drafts a recap after idleSeconds when no focus event cam
 test("focus reporting drafts an away recap and leaves the sequences to Pi", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const sequences = mockTerminal(t);
-  const { emit, requests, sendInput, appendEntry } = startExtension({ awaySeconds: 30 });
+  const { emit, requests, sendInput, appendEntry } = startExtension({ triggers: { awaySeconds: 30 } });
   emit("session_start", { reason: "new" });
   assert.deepEqual(sequences, ["\x1b[?1004h"]);
 
@@ -445,7 +475,7 @@ test("focus reporting drafts an away recap and leaves the sequences to Pi", asyn
 test("an away recap waits for the run to end and a turn end while away drafts after 3 s", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   mockTerminal(t);
-  const { emit, requests, sendInput, branch } = startExtension({ awaySeconds: 30 });
+  const { emit, requests, sendInput, branch } = startExtension({ triggers: { awaySeconds: 30 } });
   emit("session_start", { reason: "new" });
   emit("agent_start");
   sendInput("\x1b[O");
@@ -467,7 +497,9 @@ test("an away recap waits for the run to end and a turn end while away drafts af
 test("duringActive drafts while the agent runs but does not save", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   mockTerminal(t);
-  const { emit, requests, sendInput, appendEntry, widgets } = startExtension({ awaySeconds: 30, duringActive: true });
+  const { emit, requests, sendInput, appendEntry, widgets } = startExtension({
+    triggers: { awaySeconds: 30, duringActive: true },
+  });
   emit("session_start", { reason: "new" });
   emit("agent_start");
   sendInput("\x1b[O");
@@ -501,7 +533,7 @@ test("leaves focus reporting on at shutdown in fullscreen mode and puts the reca
 test("does not enable focus reporting when it is off or stdout is no terminal", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const sequences = mockTerminal(t);
-  startExtension({ focusReporting: false }).emit("session_start", { reason: "new" });
+  startExtension({ triggers: { focusReporting: false } }).emit("session_start", { reason: "new" });
   setTty(process.stdout, false, t);
   startExtension({}).emit("session_start", { reason: "new" });
   assert.deepEqual(sequences, []);
@@ -509,7 +541,7 @@ test("does not enable focus reporting when it is off or stdout is no terminal", 
 
 test("enabled false stops automatic recaps but keeps /recap", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { emit, commands, ctx, requests } = startExtension({ enabled: false });
+  const { emit, commands, ctx, requests } = startExtension({ triggers: { enabled: false } });
   emit("session_start", { reason: "startup" });
   emit("turn_end");
   t.mock.timers.tick(200_000);
@@ -521,7 +553,7 @@ test("enabled false stops automatic recaps but keeps /recap", async (t) => {
 
 test("session_start cancels pending timers and allows showing a saved recap again", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { emit, commands, ctx, requests, widgets, branch } = startExtension({ idleSeconds: 10 });
+  const { emit, commands, ctx, requests, widgets, branch } = startExtension({ triggers: { idleSeconds: 10 } });
   emit("turn_end");
   emit("session_start", { reason: "new" });
   t.mock.timers.tick(10_000);
@@ -544,4 +576,23 @@ test("session_start cancels pending timers and allows showing a saved recap agai
   await flush();
   assert.equal(requests.length, 1);
   assert.ok(widgets.has("session-recap"));
+});
+
+test("honors custom prompt, maxTokens, display header and triggers.onResume false", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { emit, commands, ctx, requests, widgets } = startExtension({
+    maxTokens: 128,
+    prompt: "Custom recap prompt.",
+    triggers: { onResume: false },
+    display: { header: "Summary", placement: "aboveEditor" },
+  });
+  emit("session_start", { reason: "resume" });
+  t.mock.timers.tick(300);
+  await flush();
+  assert.equal(requests.length, 0);
+
+  await commands.get("recap")?.handler("", ctx);
+  assert.equal(requests[0].options.maxTokens, 128);
+  assert.match(JSON.stringify(requests[0].context.messages.at(-1)), /Custom recap prompt\./);
+  assert.deepEqual(widgets.get("session-recap"), ["Summary", "Building the parser. Next: tests."]);
 });

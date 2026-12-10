@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Configure `rewindOnError` and `allowAfterPartialText` in `~/.pi/agent/abort-edit.json`.
+
 ## [0.1.3] - 2026-12-09
 
 ### Changed
