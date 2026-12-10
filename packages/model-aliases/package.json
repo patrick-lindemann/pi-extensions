@@ -1,16 +1,16 @@
 {
-  "name": "@patrick-lindemann/pi-subagent-tiers",
+  "name": "@patrick-lindemann/pi-model-aliases",
   "version": "0.1.1",
-  "description": "Model tiers for Pi subagents: fast, balanced and strong, chosen per orchestrator provider",
+  "description": "Model aliases for Pi, such as fast, balanced and strong, that resolve to a different model for each provider",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
-  "homepage": "https://github.com/patrick-lindemann/pi-subagent-tiers#readme",
+  "homepage": "https://github.com/patrick-lindemann/pi-model-aliases#readme",
   "bugs": {
-    "url": "https://github.com/patrick-lindemann/pi-subagent-tiers/issues"
+    "url": "https://github.com/patrick-lindemann/pi-model-aliases/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/patrick-lindemann/pi-subagent-tiers.git"
+    "url": "git+https://github.com/patrick-lindemann/pi-model-aliases.git"
   },
   "publishConfig": {
     "access": "public"
@@ -31,7 +31,8 @@
     "pi-extension",
     "extension",
     "subagents",
-    "tiers",
+    "aliases",
+    "model-aliases",
     "model-routing"
   ],
   "pi": {

@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
-export const TIER_PROVIDER = "tier";
+export const ALIAS_PROVIDER = "alias";
 export const EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export const AUTO = "auto";
 
-const DEFAULT_TIERS = ["fast", "balanced", "strong"];
+const DEFAULT_ALIASES = ["fast", "balanced", "strong"];
 const DEFAULT_PROVIDER = "default";
 const NAME = /^[a-z0-9][a-z0-9._-]*$/i;
 
@@ -14,8 +14,8 @@ export type Effort = (typeof EFFORTS)[number];
 export type Target = { provider: string; id: string; effort?: Effort };
 export type Preset = Map<string, Target>;
 export type Config = {
-  tiers: string[];
-  defaultTier?: string;
+  aliases: string[];
+  defaultAlias?: string;
   presets: Map<string, Preset>;
   providerPresets: Map<string, string>;
 };
@@ -25,18 +25,18 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Reads `subagent-tiers.json` from Pi's agent directory.
+ * Reads `model-aliases.json` from Pi's agent directory.
  *
- * The file holds `tiers` (optional list of tier names), `defaultTier` (optional), `presets` and
- * `providerPresets`. A preset maps each tier to `{ "provider": "<provider>", "model": "<model id>", "effort"?: "<level>" }`
- * and may name another preset in `extends` to copy its tiers first. `providerPresets` maps an
- * orchestrator provider, or `default`, to a preset ID.
- * A missing file yields the default tier names and no presets. Invalid entries are skipped and
- * reported in `errors`. Tiers without a model are reported by `findGaps`.
+ * The file holds `aliases` (optional list of alias names), `defaultAlias` (optional), `presets` and
+ * `providerPresets`. A preset maps each alias to `{ "provider": "<provider>", "model": "<model id>", "effort"?: "<level>" }`
+ * and may name another preset in `extends` to copy its aliases first. `providerPresets` maps an
+ * session provider, or `default`, to a preset ID.
+ * A missing file yields the default alias names and no presets. Invalid entries are skipped and
+ * reported in `errors`. Aliases without a model are reported by `findGaps`.
  */
 export function loadConfig(): { config: Config; errors: string[] } {
-  const path = join(getAgentDir(), "subagent-tiers.json");
-  const config: Config = { tiers: DEFAULT_TIERS, presets: new Map(), providerPresets: new Map() };
+  const path = join(getAgentDir(), "model-aliases.json");
+  const config: Config = { aliases: DEFAULT_ALIASES, presets: new Map(), providerPresets: new Map() };
   const errors: string[] = [];
   let raw: string;
   try {
@@ -62,22 +62,22 @@ export function loadConfig(): { config: Config; errors: string[] } {
     errors.push(`"providers" is no longer read: move its tables to "presets" and map providers in "providerPresets"`);
   }
 
-  if (data.tiers !== undefined) {
-    const tiers = Array.isArray(data.tiers) ? data.tiers : [];
-    const valid = tiers.filter((tier): tier is string => typeof tier === "string" && NAME.test(tier));
-    if (valid.length === 0 || valid.length !== tiers.length) {
-      errors.push(`"tiers" must be a non-empty list of names made of letters, digits, ".", "-" and "_"`);
+  if (data.aliases !== undefined) {
+    const aliases = Array.isArray(data.aliases) ? data.aliases : [];
+    const valid = aliases.filter((alias): alias is string => typeof alias === "string" && NAME.test(alias));
+    if (valid.length === 0 || valid.length !== aliases.length) {
+      errors.push(`"aliases" must be a non-empty list of names made of letters, digits, ".", "-" and "_"`);
     }
     if (valid.length > 0) {
-      config.tiers = [...new Set(valid)];
+      config.aliases = [...new Set(valid)];
     }
   }
 
-  if (data.defaultTier !== undefined) {
-    if (typeof data.defaultTier === "string" && config.tiers.includes(data.defaultTier)) {
-      config.defaultTier = data.defaultTier;
+  if (data.defaultAlias !== undefined) {
+    if (typeof data.defaultAlias === "string" && config.aliases.includes(data.defaultAlias)) {
+      config.defaultAlias = data.defaultAlias;
     } else {
-      errors.push(`"defaultTier" ${JSON.stringify(data.defaultTier)} is not one of the tiers`);
+      errors.push(`"defaultAlias" ${JSON.stringify(data.defaultAlias)} is not one of the aliases`);
     }
   }
 
@@ -127,13 +127,13 @@ export function loadConfig(): { config: Config; errors: string[] } {
       }
       preset = new Map(base);
     }
-    for (const [tier, entry] of Object.entries(raw)) {
-      if (tier === "extends") {
+    for (const [alias, entry] of Object.entries(raw)) {
+      if (alias === "extends") {
         continue;
       }
-      const where = `presets.${id}.${tier}`;
-      if (!config.tiers.includes(tier)) {
-        errors.push(`skipped ${where}: ${JSON.stringify(tier)} is not one of the tiers`);
+      const where = `presets.${id}.${alias}`;
+      if (!config.aliases.includes(alias)) {
+        errors.push(`skipped ${where}: ${JSON.stringify(alias)} is not one of the aliases`);
         continue;
       }
       const target = parseTarget(entry);
@@ -141,7 +141,7 @@ export function loadConfig(): { config: Config; errors: string[] } {
         errors.push(`skipped ${where}: ${target}`);
         continue;
       }
-      preset.set(tier, target);
+      preset.set(alias, target);
     }
     config.presets.set(id, preset);
     return preset;
@@ -172,8 +172,8 @@ function parseTarget(entry: unknown): Target | string {
   if (provider === "" || id === "") {
     return `"provider" and "model" must be non-empty strings, for example "provider": "opencode-go", "model": "glm-5.4"`;
   }
-  if (provider === TIER_PROVIDER) {
-    return `"provider" must name a real provider, not "${TIER_PROVIDER}"`;
+  if (provider === ALIAS_PROVIDER) {
+    return `"provider" must name a real provider, not "${ALIAS_PROVIDER}"`;
   }
   const target: Target = { provider, id };
   if (entry.effort !== undefined) {
@@ -187,7 +187,7 @@ function parseTarget(entry: unknown): Target | string {
 
 /**
  * Returns the preset in effect: the one applied in the session, else the preset mapped to the
- * orchestrator's provider, else the `default` mapping. Returns undefined when none applies.
+ * session's provider, else the `default` mapping. Returns undefined when none applies.
  *
  * @param applied A preset ID that exists in `config.presets`, or undefined.
  */
@@ -205,27 +205,27 @@ export function selectPreset(
 }
 
 /**
- * Returns the target of `tier` in the preset `presetId`, including tiers it inherits through
+ * Returns the target of `alias` in the preset `presetId`, including aliases it inherits through
  * `extends`, else the target in the preset that `providerPresets.default` names. Returns
- * undefined when neither sets the tier: the subagent then runs on the orchestrator's model.
+ * undefined when neither sets the alias: the request then runs on the session's model.
  */
-export function findTarget(config: Config, presetId: string, tier: string): Target | undefined {
+export function findTarget(config: Config, presetId: string, alias: string): Target | undefined {
   const fallback = config.providerPresets.get(DEFAULT_PROVIDER);
   return (
-    config.presets.get(presetId)?.get(tier) ??
-    (fallback === undefined ? undefined : config.presets.get(fallback)?.get(tier))
+    config.presets.get(presetId)?.get(alias) ??
+    (fallback === undefined ? undefined : config.presets.get(fallback)?.get(alias))
   );
 }
 
-/** Lists each preset with the tiers that `findTarget` finds no model for. */
+/** Lists each preset with the aliases that `findTarget` finds no model for. */
 export function findGaps(config: Config): string[] {
   return [...config.presets.keys()].flatMap((id) => {
-    const missing = config.tiers.filter((tier) => findTarget(config, id, tier) === undefined);
+    const missing = config.aliases.filter((alias) => findTarget(config, id, alias) === undefined);
     return missing.length === 0
       ? []
       : [
           `preset ${id} has no model for ${missing.join(", ")} in itself, its parents or the default preset, ` +
-            `so these tiers run on the orchestrator's model`,
+            `so these aliases run on the session's model`,
         ];
   });
 }

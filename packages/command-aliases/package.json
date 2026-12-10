@@ -1,16 +1,16 @@
 {
-  "name": "@patrick-lindemann/pi-aliases",
+  "name": "@patrick-lindemann/pi-command-aliases",
   "version": "0.1.1",
   "description": "Configurable aliases for Pi slash commands, including built-in commands",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
-  "homepage": "https://github.com/patrick-lindemann/pi-aliases#readme",
+  "homepage": "https://github.com/patrick-lindemann/pi-command-aliases#readme",
   "bugs": {
-    "url": "https://github.com/patrick-lindemann/pi-aliases/issues"
+    "url": "https://github.com/patrick-lindemann/pi-command-aliases/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/patrick-lindemann/pi-aliases.git"
+    "url": "git+https://github.com/patrick-lindemann/pi-command-aliases.git"
   },
   "publishConfig": {
     "access": "public"

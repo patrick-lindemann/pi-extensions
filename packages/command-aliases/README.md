@@ -1,4 +1,4 @@
-# pi-aliases
+# pi-command-aliases
 
 Define aliases for Pi slash commands. Aliases also work for built-in commands such as `/thinking`, `/new` and `/quit`.
 
@@ -31,7 +31,7 @@ The extension wraps Pi's editor to rewrite the text before Pi reads it. It wraps
 Requires Pi 1.8 or later.
 
 ```sh
-pi install npm:@patrick-lindemann/pi-aliases
+pi install npm:@patrick-lindemann/pi-command-aliases
 ```
 
 ## Develop
