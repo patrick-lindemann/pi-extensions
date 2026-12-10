@@ -35,16 +35,16 @@ export function bumpVersion(current: string, bump: string): string {
 
 /**
  * Moves the entries under `## [Unreleased]` to a new `## [<version>] - <date>` section and adds the
- * release link below the `[Unreleased]` link. Throws when `[Unreleased]` has no entries.
+ * tag link below the `[Unreleased]` link. Throws when `[Unreleased]` has no entries.
  */
-export function releaseChangelog(changelog: string, name: string, version: string, date: string): string {
+export function releaseChangelog(changelog: string, name: string, dir: string, version: string, date: string): string {
   const match = /^## \[Unreleased\]\n([\s\S]*?)(?=^## \[|^\[Unreleased\]:|(?![\s\S]))/m.exec(changelog);
   if (!match || match[1].trim() === "") {
     throw new Error("CHANGELOG.md has no entries under ## [Unreleased]");
   }
   const section = `## [Unreleased]\n\n## [${version}] - ${date}\n\n${match[1].trim()}\n\n`;
   const released = changelog.replace(match[0], section);
-  const link = `[${version}]: ${REPOSITORY}/releases/tag/${name}@${version}`;
+  const link = `[${version}]: ${REPOSITORY}/tree/${name}@${version}/packages/${dir}`;
   return /^\[Unreleased\]: .*$/m.test(released)
     ? released.replace(/^(\[Unreleased\]: .*)$/m, `$1\n${link}`)
     : `${released.trimEnd()}\n\n${link}\n`;
@@ -62,7 +62,7 @@ function main(args: string[]): void {
   const version = bumpVersion(pkg.version, bump);
   const name = pkg.name.replace(/^@[^/]+\//, "");
   const date = new Date().toISOString().slice(0, 10);
-  const changelog = releaseChangelog(readFileSync(changelogPath, "utf8"), name, version, date);
+  const changelog = releaseChangelog(readFileSync(changelogPath, "utf8"), name, dir, version, date);
 
   writeFileSync(changelogPath, changelog);
   writeFileSync(packagePath, `${JSON.stringify({ ...pkg, version }, null, 2)}\n`);

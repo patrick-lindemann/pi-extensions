@@ -29,7 +29,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
-      - name: Publish new package versions and create releases
+      - name: Publish new package versions and push tags
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -47,12 +47,10 @@ jobs:
               npm publish --workspace "$dir"
             fi
 
-            if gh release view "$tag" >/dev/null 2>&1; then
-              continue
-            fi
             if [[ -n "$(git ls-remote origin "refs/tags/$tag")" ]]; then
-              echo "Tag $tag exists without a release. Choose an unused version." >&2
-              exit 1
+              echo "Tag $tag exists already."
+            else
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
+              echo "Created tag $tag."
             fi
-            gh release create "$tag" --target "$GITHUB_SHA" --title "$package $version" --notes "See [CHANGELOG.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$tag/$dir/CHANGELOG.md)."
           done

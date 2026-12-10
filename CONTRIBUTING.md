@@ -32,7 +32,7 @@ npm run release -- usage patch
 
 The script raises `version` in the package's `package.json`, moves the `[Unreleased]` entries of its `CHANGELOG.md` under the new version, adds the release link and updates `package-lock.json`. It refuses a release without `[Unreleased]` entries. It does not commit, push or publish. Review the changes and commit them.
 
-Then open a pull request from `develop` into `main` and merge it. GitHub Actions checks the code and runs the tests. For each package whose version is not on npm, it publishes the package and creates a GitHub release with the tag `<package>@<version>`, for example `pi-usage@0.3.2`. Packages without a new version stay as they are.
+Then open a pull request from `develop` into `main` and merge it. GitHub Actions checks the code and runs the tests. For each package whose version is not on npm, it publishes the package and creates the git tag `<package>@<version>`, for example `pi-usage@0.3.2`. Packages without a new version stay as they are.
 
 To see the changes of a package since its last release: `git log pi-usage@0.3.2..develop -- packages/usage`.
 

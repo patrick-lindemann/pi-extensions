@@ -11,4 +11,4 @@
 - Set the model, prompt, triggers, context window and display options in `~/.pi/agent/session-recap.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/session-recap
-[0.1.0]: https://github.com/patrick-lindemann/pi-extensions/releases/tag/pi-session-recap@0.1.0
+[0.1.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-recap@0.1.0/packages/session-recap
