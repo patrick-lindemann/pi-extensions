@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
 ### Changed
 
 - Plan mode no longer asks for permission. Bash runs freely, in an OS sandbox (`sandbox-exec` on macOS, `bwrap` on Linux) that blocks writes outside temp and cache directories. `write` and `edit` work only in these directories.
@@ -22,4 +24,5 @@
 - Configure shortcut, footer visibility, mode labels, and colors in `<agent-dir>/plan.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/plan
+[0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-plan@0.2.0/packages/plan
 [0.1.0]: https://github.com/patrick-lindemann/pi-plan/releases/tag/v0.1.0
