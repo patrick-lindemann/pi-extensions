@@ -1,0 +1,52 @@
+{
+  "name": "@patrick-lindemann/pi-session-recap",
+  "version": "0.1.0",
+  "description": "Show a short recap of your Pi session when returning to an unfocused terminal, after idle time, on /resume or pi -c, or on demand with /recap",
+  "license": "MIT",
+  "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
+  "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/session-recap#readme",
+  "bugs": {
+    "url": "https://github.com/patrick-lindemann/pi-extensions/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/patrick-lindemann/pi-extensions.git",
+    "directory": "packages/session-recap"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "files": [
+    "src",
+    "CHANGELOG.md"
+  ],
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "extension",
+    "session",
+    "session-recap",
+    "recap",
+    "summary",
+    "resume",
+    "context",
+    "focus",
+    "idle",
+    "away",
+    "terminal",
+    "tui",
+    "coding-agent"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  }
+}

@@ -1,38 +1,76 @@
 # pi-command-aliases
 
-Define aliases for Pi slash commands. Aliases also work for built-in commands such as `/thinking`, `/new` and `/quit`.
+[![npm](https://img.shields.io/npm/v/%40patrick-lindemann%2Fpi-command-aliases)](https://www.npmjs.com/package/@patrick-lindemann/pi-command-aliases)
+[![Pi](https://img.shields.io/badge/pi-1.8%2B-blue)](https://pi.dev)
+[![License](https://img.shields.io/npm/l/%40patrick-lindemann%2Fpi-command-aliases)](https://github.com/patrick-lindemann/pi-extensions/blob/main/LICENSE)
+[![CI](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml/badge.svg)](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml)
 
-## Configure
+Define short aliases for [Pi](https://pi.dev) slash commands, including built-in commands like `/thinking`, `/model`, `/new`, and `/quit`. `pi-command-aliases` rewrites aliases on submit in the interactive editor and registers them in the `/` autocomplete menu.
 
-Create `~/.pi/agent/command-aliases.json`. Each key is an alias, and each value is the command it runs:
+## Features
 
-```json
-{
-  "aliases": {
-    "effort": "thinking",
-    "exit": "quit",
-    "clear": "new"
-  }
-}
-```
+- Works for both built-in Pi commands and extension commands by rewriting input before Pi dispatches it.
+- Supports preset arguments in targets (for example, `/th` to `/thinking high` or `/fast` to `/model alias/fast`).
+- Passes through any extra arguments typed after the alias.
+- Adds every alias to Pi's `/` autocomplete menu, with a custom `description` or a default `"Alias for /<target>"` label.
+- Merges global aliases from `~/.pi/agent/command-aliases.json` with per-project overrides in `.pi/command-aliases.json`.
+- Wraps any editor component registered by an earlier extension.
 
-Arguments pass through, so `/effort high` runs `/thinking high`. Names may start with a slash. Run `/reload` after you change the file. Pi shows an error at session start if the file is not valid.
+## Usage
 
-The aliases appear in the `/` command menu as "Alias for /…".
+After adding aliases to your config and running `/reload`, type an alias in the editor as you would any slash command. Aliases appear in the `/` command menu alongside built-in and extension commands.
 
-## Limits
+Extra arguments typed after the alias are appended to the target command:
 
-Aliases work only in the interactive terminal editor. Pi runs built-in commands only there, so an alias sent in print or RPC mode shows a warning.
-
-The extension wraps Pi's editor to rewrite the text before Pi reads it. It wraps an editor that another extension installed before it. An extension that replaces the editor later removes the aliases.
+- With `"clear": "new"`, `/clear` runs `/new`.
+- With `"effort": "thinking"`, `/effort high` runs `/thinking high`.
+- With `"th": "thinking high"`, `/th` runs `/thinking high`.
 
 ## Install
-
-Requires Pi 1.8 or later.
 
 ```sh
 pi install npm:@patrick-lindemann/pi-command-aliases
 ```
+
+To try it for one session without other extensions:
+
+```sh
+pi --no-extensions -e npm:@patrick-lindemann/pi-command-aliases
+```
+
+## Configuration
+
+Create `~/.pi/agent/command-aliases.json` (or `$PI_CODING_AGENT_DIR/command-aliases.json`). To add or override aliases for a single repository, create `.pi/command-aliases.json` in the project directory. Matching keys in the project file override the global file. Changes take effect on the next session start, or immediately after `/reload`. Invalid entries and unknown keys are skipped and produce a warning at session start.
+
+```json
+{
+  "aliases": {
+    "clear": "new",
+    "effort": "thinking",
+    "th": "thinking high",
+    "fast": {
+      "target": "model alias/fast",
+      "description": "Switch to fast model alias"
+    }
+  }
+}
+```
+
+Leading slashes on alias names and targets are optional (`"/clear": "/new"` works the same as `"clear": "new"`).
+
+| Key | Value | Description |
+| --- | --- | --- |
+| `$schema` | string (optional) | JSON Schema URL for editor validation. |
+| `aliases` | object | Map of alias names (no spaces or `/`) to a target string or an entry object. |
+| `aliases.<name>` (string) | `"<command> [args]"` | Target command with optional preset arguments. Menu shows `Alias for /<target>`. |
+| `aliases.<name>.target` | `"<command> [args]"` | Required in object form. Target command with optional preset arguments. |
+| `aliases.<name>.description` | string (optional) | Non-empty label shown in Pi's `/` autocomplete menu. |
+
+## Limits
+
+- Aliases expand only in the interactive terminal editor (`tui` mode), because Pi handles built-in commands inside the editor. Running an alias in print or RPC mode shows a warning instead.
+- The extension wraps any editor component installed before it at session start. An extension that replaces the editor later without wrapping the existing one disables alias expansion.
+- Aliases expand once per submission. An alias whose target is another alias does not chain.
 
 ## Develop
 

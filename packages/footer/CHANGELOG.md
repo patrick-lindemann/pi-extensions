@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `contextColors` in `footer.json`: the colors of the context value and `(auto)` by context share, with a threshold for each. The thresholds were fixed at 70% and 90%. `false` colors both items like the other items.
+- `excludeStatuses` in `footer.json`: the status entries that `status:*` leaves out.
+- The `items` settings `decimals` for `cost`, `cacheHit` and `context`, and `alwaysShow` for `provider`.
+- Fixed text in `lines`, with an item that starts with `text:`, for example `"text:│"`.
+- A `$schema` key in `footer.json`.
+
+### Changed
+
+- The warning about an invalid `footer.json` starts with `pi-footer: `.
+
 ## [0.1.1] - 2026-12-07
 
 ### Added

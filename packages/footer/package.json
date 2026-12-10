@@ -1,7 +1,7 @@
 {
   "name": "@patrick-lindemann/pi-footer",
   "version": "0.1.1",
-  "description": "Configurable pi footer: place each part of pi's footer and each extension status entry in lines and columns",
+  "description": "Customizable footer and status line for Pi: arrange built-in stats, git branch, context usage, model, and extension statuses across lines and columns with custom formats, colors, and priorities",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
   "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/footer#readme",
@@ -28,7 +28,17 @@
     "extension",
     "footer",
     "statusline",
-    "layout"
+    "status-line",
+    "status-bar",
+    "layout",
+    "tui",
+    "terminal",
+    "theme",
+    "colors",
+    "customizable",
+    "context",
+    "tokens",
+    "git-branch"
   ],
   "pi": {
     "extensions": [

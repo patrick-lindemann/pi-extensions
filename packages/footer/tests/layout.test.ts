@@ -309,6 +309,7 @@ test("falls back to pi's footer for a missing configuration and skips invalid pa
   const isColor = (color: string) => isKnownColor(theme, color);
   const { config, warnings } = parseConfig(
     {
+      $schema: "https://example.com/pi-footer.schema.json",
       gap: -1,
       colour: "red",
       color: "nonsense",
@@ -339,6 +340,172 @@ test("falls back to pi's footer for a missing configuration and skips invalid pa
     "`items.model`.format must contain {value}. It is skipped.",
     '`items.model`.color has the unknown color "#12345". It is skipped.',
     "`items.model`.priority must be a number. It is skipped.",
+  ]);
+});
+
+test("colors the context value and the auto marker by contextColors", () => {
+  const line = (percent: number, contextColors?: unknown, color?: string) =>
+    _render({ lines: [[["context", "auto"]]], contextColors, color }, 80, {
+      raw: true,
+      scenario: { ...scenarios["busy session"], context: { percent, contextWindow: 200_000 } },
+    })[0] ?? "";
+  // The thresholds match pi's footer: 70% and 90% themselves still count as normal and warning.
+  assert.ok(line(70).includes(theme.fg("dim", "70.0%/200k")) && line(70).includes(theme.fg("dim", "(auto)")));
+  assert.ok(!line(70).includes(theme.fg("warning", "70.0%/200k")));
+  assert.ok(line(90).includes(theme.fg("warning", "90.0%/200k")) && line(90).includes(theme.fg("warning", "(auto)")));
+  assert.ok(!line(90).includes(theme.fg("error", "90.0%/200k")));
+  assert.ok(line(91).includes(theme.fg("error", "91.0%/200k")) && line(91).includes(theme.fg("error", "(auto)")));
+  const custom = { warning: { at: 50, color: "accent" }, critical: { at: 80, color: "#ff0000" } };
+  assert.ok(line(50, custom).includes(theme.fg("dim", "50.0%/200k")));
+  assert.ok(line(60, custom).includes(theme.fg("accent", "60.0%/200k")));
+  assert.ok(line(85, custom).includes(theme.style("85.0%/200k", { fg: parseColor("#ff0000") })));
+  assert.ok(!line(85, custom).includes(theme.fg("warning", "85.0%/200k")));
+  assert.ok(line(10, { normal: "accent" }).includes(theme.fg("accent", "10.0%/200k")));
+  assert.ok(line(10, { normal: "accent" }).includes(theme.fg("accent", "(auto)")));
+  // Without contextColors.normal, both items inherit the configured footer color below the warning threshold.
+  assert.ok(line(10, undefined, "accent").includes(theme.fg("accent", "10.0%/200k")));
+  // Without threshold colors, both items take the configured color like every other item.
+  assert.ok(
+    line(95, false).includes(theme.fg("dim", "95.0%/200k")) && line(95, false).includes(theme.fg("dim", "(auto)")),
+  );
+  assert.ok(!line(95, false).includes(theme.fg("error", "95.0%/200k")));
+  assert.ok(line(95, false, "accent").includes(theme.fg("accent", "95.0%/200k")));
+  assert.ok(line(95, false, "accent").includes(theme.fg("accent", "(auto)")));
+  assert.ok(
+    _render({ lines: [[["auto"]]], contextColors: false, items: { auto: { color: "accent" } } }, 80, {
+      raw: true,
+    })[0]?.includes(theme.fg("accent", "(auto)")),
+  );
+});
+
+test("validates contextColors and falls back to its defaults", () => {
+  const isColor = (color: string) => isKnownColor(theme, color);
+  assert.deepEqual(parseConfig({}).config.contextColors, defaultConfig.contextColors);
+  assert.deepEqual(defaultConfig.contextColors, {
+    warning: { at: 70, color: "warning" },
+    critical: { at: 90, color: "error" },
+  });
+  assert.equal(parseConfig({ contextColors: false }, isColor).config.contextColors, false);
+  // A missing level or color takes its default without a warning.
+  assert.deepEqual(parseConfig({ contextColors: {} }, isColor).config.contextColors, defaultConfig.contextColors);
+  assert.deepEqual(parseConfig({ contextColors: { normal: "accent" } }, isColor).warnings, []);
+  const partial = parseConfig({ contextColors: { warning: { at: 0 }, critical: { color: "accent" } } }, isColor);
+  assert.deepEqual(partial.warnings, []);
+  assert.deepEqual(partial.config.contextColors, {
+    warning: { at: 0, color: "warning" },
+    critical: { at: 90, color: "accent" },
+  });
+  const invalid = parseConfig(
+    {
+      contextColors: {
+        normal: 3,
+        warning: { at: 101, color: "nope" },
+        critical: { at: "90", colour: "error" },
+        unknown: 1,
+      },
+    },
+    isColor,
+  );
+  assert.deepEqual(invalid.config.contextColors, defaultConfig.contextColors);
+  assert.deepEqual(invalid.warnings, [
+    'Unknown setting "unknown" in `contextColors`. It is skipped.',
+    "`contextColors`.normal must be a string. It is skipped.",
+    "`contextColors.warning`.at must be a number from 0 to 100. It is skipped.",
+    '`contextColors.warning`.color has the unknown color "nope". It is skipped.',
+    'Unknown setting "colour" in `contextColors.critical`. It is skipped.',
+    "`contextColors.critical`.at must be a number from 0 to 100. It is skipped.",
+  ]);
+  const notAnObject = parseConfig({ contextColors: "yes" }, isColor);
+  assert.deepEqual(notAnObject.config.contextColors, defaultConfig.contextColors);
+  assert.deepEqual(notAnObject.warnings, ["`contextColors` must be an object. It is skipped."]);
+  const notAThreshold = parseConfig({ contextColors: { warning: 70, critical: [] } }, isColor);
+  assert.deepEqual(notAThreshold.config.contextColors, defaultConfig.contextColors);
+  assert.deepEqual(notAThreshold.warnings, [
+    "`contextColors.warning` must be an object. It is skipped.",
+    "`contextColors.critical` must be an object. It is skipped.",
+  ]);
+});
+
+test("leaves excluded status entries out of status:* but shows the ones an item places by key", () => {
+  const config = { excludeStatuses: ["pi-usage.usage", "zz-other"] };
+  assert.deepEqual(_render({ ...config, lines: [[["status:*"]]] }, 80), ["TPS58"]);
+  assert.deepEqual(_render({ ...config, lines: [[["status:pi-usage.usage"]]] }, 80), ["42%/5h"]);
+  // An item by key shows an excluded entry next to the ones that status:* still places.
+  assert.deepEqual(_render({ excludeStatuses: ["pi-usage.tps"], lines: [[["status:*", "status:pi-usage.tps"]]] }, 80), [
+    "42%/5h Ready now TPS58",
+  ]);
+  // Without a visible item, the line disappears.
+  assert.deepEqual(
+    _render({ excludeStatuses: ["zz-other", "pi-usage.usage", "pi-usage.tps"], lines: [[["status:*"]]] }, 80),
+    [],
+  );
+  assert.deepEqual(parseConfig({}).config.excludeStatuses, []);
+  const mixed = parseConfig({ excludeStatuses: ["a", 3] });
+  assert.deepEqual(mixed.config.excludeStatuses, ["a"]);
+  assert.deepEqual(mixed.warnings, ["`excludeStatuses` has an entry 3 that is not a string. It is skipped."]);
+  const notAList = parseConfig({ excludeStatuses: "pi-usage.tps" });
+  assert.deepEqual(notAList.config.excludeStatuses, []);
+  assert.deepEqual(notAList.warnings, ["`excludeStatuses` must be a list of status keys. It is skipped."]);
+});
+
+test("formats cost, cacheHit and context with their decimals", () => {
+  const lines = [[["cacheHit", "cost", "context"]]];
+  assert.deepEqual(_render({ lines }, 80), ["CH75.5% $0.511 25.0%/200k"]);
+  const items = { cacheHit: { decimals: 0 }, cost: { decimals: 1 }, context: { decimals: 3 } };
+  assert.deepEqual(_render({ lines, items }, 80), ["CH75% $0.5 25.000%/200k"]);
+  const invalid = parseConfig({
+    items: {
+      cwd: { decimals: 2 },
+      cost: { decimals: -1 },
+      cacheHit: { decimals: 1.5 },
+      context: { decimals: "2" },
+    },
+  });
+  assert.deepEqual(invalid.config.items, { cwd: {}, cost: {}, cacheHit: {}, context: {} });
+  assert.deepEqual(invalid.warnings, [
+    "`items.cwd`.decimals is only for cost, cacheHit, context. It is skipped.",
+    "`items.cost`.decimals must be a whole number of 0 or more. It is skipped.",
+    "`items.cacheHit`.decimals must be a whole number of 0 or more. It is skipped.",
+    "`items.context`.decimals must be a whole number of 0 or more. It is skipped.",
+  ]);
+});
+
+test("shows the provider with alwaysShow although pi knows a single provider", () => {
+  const single = scenarios["new session without reasoning"];
+  assert.deepEqual(_render({ lines: [[["provider"]]] }, 80, { scenario: single }), []);
+  const always = { lines: [[["provider"]]], items: { provider: { alwaysShow: true } } };
+  assert.deepEqual(_render(always, 80, { scenario: single }), ["(openai-codex)"]);
+  assert.deepEqual(_render(always, 80), ["(claude-code)"]);
+  // Without a model there is no provider to show.
+  assert.deepEqual(_render(always, 80, { scenario: scenarios["no model"] }), []);
+  const invalid = parseConfig({ items: { model: { alwaysShow: true }, provider: { alwaysShow: "yes" } } });
+  assert.deepEqual(invalid.config.items, { model: {}, provider: {} });
+  assert.deepEqual(invalid.warnings, [
+    "`items.model`.alwaysShow is only for provider. It is skipped.",
+    "`items.provider`.alwaysShow must be true or false. It is skipped.",
+  ]);
+});
+
+test("shows static text items, styled like other items", () => {
+  const lines = [[["cwd", "text:│", "model"]]];
+  // Like every item, a text item follows its separator.
+  assert.deepEqual(_render({ lines }, 80), ["~/work/project │ claude-opus-5-5"]);
+  const colored = _render({ lines, color: "accent" }, 80, { raw: true })[0];
+  assert.ok(colored?.includes(theme.fg("accent", "│")));
+  const styled = _render({ lines, items: { "text:│": { separator: "", color: "#ff0000" } } }, 80, {
+    raw: true,
+  })[0];
+  assert.ok(styled?.includes(theme.style("│", { fg: parseColor("#ff0000") })));
+  assert.equal(stripVTControlCharacters(styled ?? ""), "~/work/project│ claude-opus-5-5");
+  const parsed = parseConfig({ lines: [[["text:│"]]], items: { "text:│": { color: "accent" } } });
+  assert.deepEqual(parsed.config.items, { "text:│": { color: "accent" } });
+  assert.deepEqual(parsed.warnings, []);
+  // A bare prefix names no text.
+  const bare = parseConfig({ lines: [[["text:"]]], items: { "text:": {} } });
+  assert.deepEqual(bare.config.lines, [[[]]]);
+  assert.deepEqual(bare.warnings, [
+    'Line 1 has an unknown item "text:". It is skipped.',
+    '`items` has an unknown item "text:". It is skipped.',
   ]);
 });
 

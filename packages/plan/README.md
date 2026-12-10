@@ -1,0 +1,136 @@
+# pi-plan
+
+[![npm](https://img.shields.io/npm/v/%40patrick-lindemann%2Fpi-plan)](https://www.npmjs.com/package/@patrick-lindemann/pi-plan)
+[![Pi](https://img.shields.io/badge/pi-1.8%2B-blue)](https://pi.dev)
+[![License](https://img.shields.io/npm/l/%40patrick-lindemann%2Fpi-plan)](https://github.com/patrick-lindemann/pi-extensions/blob/main/LICENSE)
+[![CI](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml/badge.svg)](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml)
+
+Plan mode for [Pi](https://pi.dev). Switch between `build` mode (full access) and `plan` mode (read-only exploration without permission prompts), backed by an OS write sandbox.
+
+## Features
+
+- Switches between `plan` and `build` modes with `/mode`, `ctrl+shift+m`, or `--plan` at startup.
+- Stores the active mode on the session branch, so resuming a session or switching branches with `/tree` keeps its mode.
+- Blocks `write` and `edit` outside allowed scratch directories and tells the model to propose changes instead.
+- Runs `bash` commands in an OS write sandbox (`sandbox-exec` on macOS, `bwrap` on Linux) with optional outbound network blocking.
+- Supports custom blocked tools, blocked bash substrings, custom plan-mode instructions, and footer formatting.
+- Registers a `mode` status entry through Pi's status API, so it works alongside footer extensions.
+
+## Usage
+
+- `/mode` or `ctrl+shift+m` toggles between `plan` and `build`.
+- `/mode plan` enters `plan` mode; `/mode build` enters `build` mode.
+- `--plan` starts Pi in `plan` mode.
+
+In print mode, put `--plan` after the prompt so Pi does not treat the prompt as the flag value:
+
+```sh
+pi -p "Propose a refactor for src/index.ts" --plan
+```
+
+The current mode appears on Pi's status line under the `mode` status key (`▶ build` or `⏸ plan` by default).
+
+## How plan mode works
+
+In `plan` mode, the agent can read files, run bash commands, and run scripts. It can write only to the OS temp directory and the existing directories listed in `sandbox.writable` (by default `/tmp`, `~/.cache`, `~/Library/Caches`, and `~/.npm`).
+
+- Pi adds a `plan-mode` section to the system prompt telling the agent not to modify project files.
+- `write` and `edit` calls targeting paths outside the writable directories are blocked with a reason.
+- `bash` commands run inside an OS sandbox when one is available, blocking writes from scripts and child processes:
+  - macOS: `sandbox-exec` (built into macOS).
+  - Linux: [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`), if installed and allowed to create user namespaces (for example `sudo apt install bubblewrap`).
+  - Windows, and Linux without working `bwrap`: no OS sandbox. Only the system prompt keeps bash from modifying files, and Pi shows a warning when plan mode activates. Set `sandbox.enabled` to `false` to disable both the sandbox and the warning.
+
+## Install
+
+```sh
+pi install npm:@patrick-lindemann/pi-plan
+```
+
+To try it for one session without other extensions:
+
+```sh
+pi --no-extensions -e npm:@patrick-lindemann/pi-plan
+```
+
+## Configuration
+
+Create `~/.pi/agent/plan.json` (or `$PI_CODING_AGENT_DIR/plan.json`). Trusted projects can override it with `<cwd>/.pi/plan.json` (objects merge key-by-key; arrays replace). All keys are optional. Invalid values fall back to their defaults, and unknown keys (other than `$schema`) produce a warning at session start.
+
+`pi-plan` reloads `plan.json` on every new session. Run `/reload` to apply changes in the current session. `shortcut` is read once from the global `plan.json` at load time, so changing it always requires `/reload`.
+
+<details>
+<summary>Full config example</summary>
+
+```json
+{
+  "shortcut": "ctrl+shift+m",
+  "defaultMode": "build",
+  "sandbox": {
+    "enabled": true,
+    "allowNetwork": true,
+    "writable": ["/tmp", "~/.cache", "~/Library/Caches", "~/.npm"]
+  },
+  "rules": {
+    "blockedTools": [],
+    "blockedCommands": [],
+    "prompt": null
+  },
+  "display": {
+    "build": { "format": "▶ build", "color": "none" },
+    "plan": { "format": "⏸ plan", "color": "warning" }
+  }
+}
+```
+
+</details>
+
+### Top-level settings
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `shortcut` | `"ctrl+shift+m"` | Pi keybinding string (see Pi's `keybindings.md`), or `false` to disable the shortcut. Read from the global `plan.json` at load time. |
+| `defaultMode` | `"build"` | Initial mode for a session with no stored branch mode (`"build"` or `"plan"`). |
+| `sandbox` | see below | OS write sandbox and network settings for `bash` in plan mode. |
+| `rules` | see below | Tool blocks, command substring blocks, and system prompt override for plan mode. |
+| `display` | see below | Status line formatting for `build` and `plan`, or `false` to hide the status entry in both modes. |
+
+### `sandbox`
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `enabled` | `true` | `false` disables the OS sandbox and suppresses the missing-sandbox warning. |
+| `allowNetwork` | `true` | `false` blocks outbound network access for sandboxed bash commands (local sockets stay open on macOS). |
+| `writable` | `["/tmp", "~/.cache", "~/Library/Caches", "~/.npm"]` | Directories plan mode may write to. `~` expands to the home directory; relative paths resolve from the project directory. The OS temp directory is always writable, and non-existent directories are skipped. |
+
+### `rules`
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `blockedTools` | `[]` | Tool names to block in plan mode, for example `["subagent"]`. |
+| `blockedCommands` | `[]` | Substrings that block a `bash` command when matched, for example `["git push"]`. |
+| `prompt` | `null` | Custom instructions injected in plan mode, or `null` for the built-in text. Supports `{writable}` for the resolved writable directories. |
+
+### `display`
+
+Set `display` to `false` to hide the status entry in both modes, or configure `display.build` and `display.plan` with:
+
+| Key | Default (`build` / `plan`) | Description |
+| --- | --- | --- |
+| `format` | `"▶ build"` / `"⏸ plan"` | Status text for the mode, or `false` to hide the status entry in that mode. |
+| `color` | `"none"` / `"warning"` | `"none"` (matches Pi's dim footer text), a Pi theme color (`warning`, `accent`, `success`, `muted`, `dim`), a CSS color name (`cornflowerblue`), or a hex value (`#3b82f6`). |
+
+## Terminal note
+
+`ctrl+shift+m` requires a terminal that reports shifted control keys (such as VS Code terminal, iTerm2, Ghostty, Kitty, or WezTerm). In terminals that do not support it (such as macOS Terminal.app), set `"shortcut": "ctrl+n"` in `~/.pi/agent/plan.json` and run `/reload`.
+
+## Limits
+
+- The sandbox restricts writes (and outbound network access when `sandbox.allowNetwork` is `false`). Bash can still read any file your user account can read.
+- `rules.blockedCommands` is a plain substring check. It catches mistakes, and a command can easily work around it.
+- Commands you run yourself with `!` are not sandboxed.
+- Subagents start their own sessions and do not inherit plan mode.
+
+## Develop
+
+See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md) in the repository root.

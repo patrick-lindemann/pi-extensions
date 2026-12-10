@@ -6,9 +6,13 @@ import { type BuiltinItem, type CwdStyle, itemReaders } from "./items.ts";
 /** Item names that start with this prefix place the status entry of an extension by its key. */
 export const statusPrefix = "status:";
 
-const cwdStyles: readonly CwdStyle[] = ["home", "full", "name"];
+/** Item names that start with this prefix show the text after it. */
+export const textPrefix = "text:";
 
-/** Style of one item, set once by name in `items`. */
+const cwdStyles: readonly CwdStyle[] = ["home", "full", "name"];
+const decimalsItems: readonly string[] = ["cost", "cacheHit", "context"];
+
+/** Style and options of one item, set once by name in `items`. */
 export interface ItemStyle {
   /** Template around the value. `{value}` stands for the value. */
   format?: string;
@@ -20,10 +24,30 @@ export interface ItemStyle {
   priority?: number;
   /** Only for `cwd`. */
   style?: CwdStyle;
+  /** Digits after the decimal point. Only for `cost`, `cacheHit` and `context`. */
+  decimals?: number;
+  /** Only for `provider`: show it although pi knows a single provider. */
+  alwaysShow?: boolean;
 }
 
 /** A line is a list of columns, and a column is a list of item names. */
 export type Line = readonly (readonly string[])[];
+
+/** A color that applies to the context value above a share of the context window. */
+export interface ThresholdColor {
+  /** Context share in percent above which the color applies. */
+  at: number;
+  /** A pi theme color, a CSS color name, a hex value, or `none` to keep the text's own colors. */
+  color: string;
+}
+
+/** Colors of the context value by share of the context window. */
+export interface ContextColors {
+  /** Color below the warning threshold. Unset keeps the item or default footer color. */
+  normal?: string;
+  warning: ThresholdColor;
+  critical: ThresholdColor;
+}
 
 export interface FooterConfig {
   /** Default text between two items of a column. */
@@ -33,8 +57,12 @@ export interface FooterConfig {
   /** Default color of pi's items and of all separators. */
   color: string;
   lines: readonly Line[];
-  /** Styles by item name, merged over the built-in styles. */
+  /** Styles and options by item name, merged over the built-in styles. */
   items: Readonly<Record<string, ItemStyle>>;
+  /** Colors of `context` and `auto` by context share, or `false` to color them like the other items. */
+  contextColors: ContextColors | false;
+  /** Keys of the status entries that `status:*` leaves out. A `status:<key>` item still shows them. */
+  excludeStatuses: readonly string[];
 }
 
 /** Built-in styles that rebuild pi's footer from bare values. A user style replaces these field by field. */
@@ -55,6 +83,11 @@ const defaultItemStyles: Readonly<Record<string, ItemStyle>> = {
   provider: { format: "({value})", priority: 0 },
   thinking: { separator: " • " },
   route: { separator: " → " },
+};
+
+const defaultContextColors: ContextColors = {
+  warning: { at: 70, color: "warning" },
+  critical: { at: 90, color: "error" },
 };
 
 export const defaultConfig: FooterConfig = {
@@ -81,6 +114,8 @@ export const defaultConfig: FooterConfig = {
     [["status:*"]],
   ],
   items: {},
+  contextColors: defaultContextColors,
+  excludeStatuses: [],
 };
 
 /** Tells whether a configured color exists. */
@@ -129,7 +164,12 @@ export function parseConfig(
 ): { config: FooterConfig; warnings: string[] } {
   const warnings: string[] = [];
   const source = _readObject(value, "The configuration", warnings) ?? {};
-  _warnUnknown(source, ["separator", "gap", "color", "lines", "items"], "the configuration", warnings);
+  _warnUnknown(
+    source,
+    ["$schema", "separator", "gap", "color", "lines", "items", "contextColors", "excludeStatuses"],
+    "the configuration",
+    warnings,
+  );
   const gap = source.gap;
   const validGap = typeof gap === "number" && Number.isInteger(gap) && gap >= 0;
   if (gap !== undefined && !validGap) {
@@ -142,6 +182,11 @@ export function parseConfig(
     color: color !== undefined && _checkColor(color, "`color`", isColor, warnings) ? color : defaultConfig.color,
     lines: source.lines === undefined ? defaultConfig.lines : _readLines(source.lines, warnings),
     items: source.items === undefined ? {} : _readItems(source.items, isColor, warnings),
+    contextColors:
+      source.contextColors === undefined
+        ? defaultContextColors
+        : _readContextColors(source.contextColors, isColor, warnings),
+    excludeStatuses: source.excludeStatuses === undefined ? [] : _readExcludeStatuses(source.excludeStatuses, warnings),
   };
   return { config, warnings };
 }
@@ -159,7 +204,13 @@ export function resolveStyle(config: FooterConfig, name: string): ItemStyle {
 }
 
 function _isItemName(name: string): boolean {
-  return Object.hasOwn(itemReaders, name as BuiltinItem) || (name.startsWith(statusPrefix) && name !== statusPrefix);
+  if (Object.hasOwn(itemReaders, name as BuiltinItem)) {
+    return true;
+  }
+  // A bare prefix names no entry or text.
+  return (
+    (name.startsWith(statusPrefix) && name !== statusPrefix) || (name.startsWith(textPrefix) && name !== textPrefix)
+  );
 }
 
 function _readLines(value: unknown, warnings: string[]): Line[] {
@@ -200,7 +251,12 @@ function _readItems(value: unknown, isColor: ColorCheck, warnings: string[]): Re
     if (!style) {
       continue;
     }
-    _warnUnknown(style, ["format", "color", "separator", "priority", "style"], where, warnings);
+    _warnUnknown(
+      style,
+      ["format", "color", "separator", "priority", "style", "decimals", "alwaysShow"],
+      where,
+      warnings,
+    );
     const result: ItemStyle = {};
     for (const key of ["format", "color", "separator"] as const) {
       const text = _readString(style[key], `${where}.${key}`, warnings);
@@ -227,9 +283,100 @@ function _readItems(value: unknown, isColor: ColorCheck, warnings: string[]): Re
         warnings.push(`${where}.style is only for cwd, with one of ${cwdStyles.join(", ")}. It is skipped.`);
       }
     }
+    if (style.decimals !== undefined) {
+      const decimals = style.decimals;
+      if (!decimalsItems.includes(name)) {
+        warnings.push(`${where}.decimals is only for ${decimalsItems.join(", ")}. It is skipped.`);
+      } else if (typeof decimals === "number" && Number.isInteger(decimals) && decimals >= 0) {
+        result.decimals = decimals;
+      } else {
+        warnings.push(`${where}.decimals must be a whole number of 0 or more. It is skipped.`);
+      }
+    }
+    if (style.alwaysShow !== undefined) {
+      if (name !== "provider") {
+        warnings.push(`${where}.alwaysShow is only for provider. It is skipped.`);
+      } else if (typeof style.alwaysShow === "boolean") {
+        result.alwaysShow = style.alwaysShow;
+      } else {
+        warnings.push(`${where}.alwaysShow must be true or false. It is skipped.`);
+      }
+    }
     items[name] = result;
   }
   return items;
+}
+
+function _readContextColors(value: unknown, isColor: ColorCheck, warnings: string[]): ContextColors | false {
+  if (value === false) {
+    return false;
+  }
+  const source = _readObject(value, "`contextColors`", warnings);
+  if (!source) {
+    return defaultContextColors;
+  }
+  _warnUnknown(source, ["normal", "warning", "critical"], "`contextColors`", warnings);
+  const normal = _readString(source.normal, "`contextColors`.normal", warnings);
+  const resolved: ContextColors = {
+    warning: _readThreshold(source.warning, "warning", defaultContextColors.warning, isColor, warnings),
+    critical: _readThreshold(source.critical, "critical", defaultContextColors.critical, isColor, warnings),
+  };
+  if (normal !== undefined && _checkColor(normal, "`contextColors`.normal", isColor, warnings)) {
+    resolved.normal = normal;
+  }
+  return resolved;
+}
+
+function _readThreshold(
+  value: unknown,
+  level: string,
+  fallback: ThresholdColor,
+  isColor: ColorCheck,
+  warnings: string[],
+): ThresholdColor {
+  const where = `\`contextColors.${level}\``;
+  if (value === undefined) {
+    return fallback;
+  }
+  const source = _readObject(value, where, warnings);
+  if (!source) {
+    return fallback;
+  }
+  _warnUnknown(source, ["at", "color"], where, warnings);
+  const at = source.at;
+  const validAt = typeof at === "number" && at >= 0 && at <= 100;
+  if (at !== undefined && !validAt) {
+    warnings.push(`${where}.at must be a number from 0 to 100. It is skipped.`);
+  }
+  return {
+    at: validAt ? at : fallback.at,
+    color: _readColorSetting(source.color, `${where}.color`, fallback.color, isColor, warnings),
+  };
+}
+
+function _readColorSetting(
+  value: unknown,
+  where: string,
+  fallback: string,
+  isColor: ColorCheck,
+  warnings: string[],
+): string {
+  const color = _readString(value, where, warnings);
+  return color !== undefined && _checkColor(color, where, isColor, warnings) ? color : fallback;
+}
+
+function _readExcludeStatuses(value: unknown, warnings: string[]): string[] {
+  if (!Array.isArray(value)) {
+    warnings.push("`excludeStatuses` must be a list of status keys. It is skipped.");
+    return [];
+  }
+  return value.filter((key): key is string => {
+    if (typeof key === "string") {
+      return true;
+    }
+    warnings.push(`\`excludeStatuses\` has an entry ${JSON.stringify(key)} that is not a string. It is skipped.`);
+    return false;
+  });
 }
 
 function _checkColor(color: string, where: string, isColor: ColorCheck, warnings: string[]): boolean {

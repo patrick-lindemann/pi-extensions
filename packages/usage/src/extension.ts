@@ -3,14 +3,14 @@ import { isEnabled, loadConfig, resolveDisplay, type UsageConfig } from "./confi
 import { createPanel, filterGroups, type PanelEntry, renderPlain } from "./panel.ts";
 import { type ProviderContext, type ResolvedProvider, resolveProvider } from "./providers/index.ts";
 import { formatSpeed, SpeedTracker } from "./speed.ts";
-import { formatQuota } from "./status.ts";
+import { applyColor, formatQuota } from "./status.ts";
 import type { Snapshot } from "./usage.ts";
 
 /**
  * Keys of the extension's entries in Pi's shared status line. They are public: footer extensions place the entries by
- * key. The shared prefix keeps both entries next to each other in Pi's alphabetical order, speed first.
+ * key. The shared prefix keeps both entries next to each other in Pi's alphabetical order, quota first.
  */
-export const statusKeys = { speed: "pi-usage.tps", usage: "pi-usage.usage" } as const;
+export const statusKeys = { quota: "pi-usage.quota", speed: "pi-usage.tps" } as const;
 
 /** Shortest time between two live speed updates, so that the number stays readable while it streams. */
 const speedUpdateMs = 250;
@@ -139,11 +139,11 @@ export function registerExtension(pi: ExtensionAPI): void {
     return update;
   }
 
-  /** Formats the usage of the active model, or returns undefined when its provider has none. */
+  /** Formats the usage of the active model, or returns undefined when the status entry is off or its provider has none. */
   function _formatActive(ctx: ExtensionContext): string | undefined {
     const id = ctx.model?.provider;
     const resolved = _resolve(id);
-    return resolved && id && config
+    return resolved && id && config?.display.status
       ? formatQuota(
           snapshots.get(resolved.cacheKey),
           resolved.provider.windows,
@@ -156,7 +156,7 @@ export function registerExtension(pi: ExtensionAPI): void {
   /** Shows the usage of the active model, or removes the entry when its provider has none. */
   function _updateStatus(): void {
     if (statusCtx?.hasUI) {
-      statusCtx.ui.setStatus(statusKeys.usage, _formatActive(statusCtx));
+      statusCtx.ui.setStatus(statusKeys.quota, _formatActive(statusCtx));
     }
   }
 
@@ -165,15 +165,18 @@ export function registerExtension(pi: ExtensionAPI): void {
     if (!statusCtx?.hasUI) {
       return;
     }
-    const value = config?.tokenSpeed ? speed.readSpeed() : undefined;
+    const speedDisplay = config?.speed;
+    const value = speedDisplay?.enabled ? speed.readSpeed() : undefined;
     statusCtx.ui.setStatus(
       statusKeys.speed,
-      value === undefined ? undefined : statusCtx.ui.theme.fg("dim", formatSpeed(value)),
+      value === undefined || !speedDisplay
+        ? undefined
+        : applyColor(statusCtx.ui.theme, formatSpeed(value, speedDisplay.format), speedDisplay.color, "dim"),
     );
   }
 
-  /** Lists every provider that Pi has models for, one per cache key, with the active one first. */
-  function _listTargets(ctx: ExtensionCommandContext): Target[] {
+  /** Lists every provider that Pi has models for, one per cache key, with the active one first when pinned. */
+  function _listTargets(ctx: ExtensionCommandContext, config: UsageConfig): Target[] {
     const targets = new Map<string, Target>();
     const active = _resolve(ctx.model?.provider);
     if (active) {
@@ -185,7 +188,11 @@ export function registerExtension(pi: ExtensionAPI): void {
         targets.set(resolved.cacheKey, { ctx: { model, modelRegistry: ctx.modelRegistry }, resolved });
       }
     }
-    return orderTargets([...targets.values()], config?.providerOrder ?? [], active !== undefined);
+    return orderTargets(
+      [...targets.values()],
+      config.providerOrder,
+      active !== undefined && config.display.pinActiveProvider,
+    );
   }
 
   function _createEntry(target: Target, config: UsageConfig): PanelEntry {
@@ -205,15 +212,18 @@ export function registerExtension(pi: ExtensionAPI): void {
 
   pi.on("session_start", async (_event, ctx) => {
     const loaded = await loadConfig();
-    config = loaded;
+    config = loaded.config;
+    for (const warning of loaded.warnings) {
+      ctx.ui.notify(`pi-usage: ${warning}`, "warning");
+    }
     modelRegistry = ctx.modelRegistry;
     statusCtx = ctx;
     _updateStatus();
     _updateSpeed();
     // The timer starts before the first fetch, so that a shutdown during the fetch also clears it. Pi waits for this
     // handler, so the fetch runs in the background.
-    if (loaded.refreshIntervalSeconds > 0) {
-      timer = setInterval(() => void _refresh(ctx), loaded.refreshIntervalSeconds * 1000);
+    if (loaded.config.refreshIntervalSeconds > 0) {
+      timer = setInterval(() => void _refresh(ctx), loaded.config.refreshIntervalSeconds * 1000);
       timer.unref();
     }
     void _refresh(ctx);
@@ -227,7 +237,7 @@ export function registerExtension(pi: ExtensionAPI): void {
   });
   pi.on("agent_settled", (_event, ctx) => void _refresh(ctx));
   pi.on("message_update", (event) => {
-    if (!config?.tokenSpeed || event.message.role !== "assistant" || !speed.update(event.assistantMessageEvent)) {
+    if (!config?.speed.enabled || event.message.role !== "assistant" || !speed.update(event.assistantMessageEvent)) {
       return;
     }
     const now = performance.now();
@@ -237,7 +247,7 @@ export function registerExtension(pi: ExtensionAPI): void {
     }
   });
   pi.on("message_end", (event) => {
-    if (config?.tokenSpeed && event.message.role === "assistant") {
+    if (config?.speed.enabled && event.message.role === "assistant") {
       speed.finish(event.message.usage?.output);
       _updateSpeed();
     }
@@ -263,8 +273,12 @@ export function registerExtension(pi: ExtensionAPI): void {
       return items.length ? items : null;
     },
     handler: async (args, ctx) => {
+      const loaded = config;
+      if (!loaded) {
+        return;
+      }
       const query = args.trim();
-      const targets = _listTargets(ctx);
+      const targets = _listTargets(ctx, loaded);
       const start = query
         ? targets.findIndex(
             ({ ctx: target, resolved }) => query === target.model?.provider || query === resolved.provider.id,
@@ -275,10 +289,6 @@ export function registerExtension(pi: ExtensionAPI): void {
           query ? `No provider with usage data matches "${query}".` : "No configured provider reports usage.",
           "warning",
         );
-        return;
-      }
-      const loaded = config;
-      if (!loaded) {
         return;
       }
       const readEntries = () => targets.map((target) => _createEntry(target, loaded));
