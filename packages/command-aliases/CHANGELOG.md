@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `/command-aliases` command with `list` (default), `set [--project] <alias> <target>`, and `delete [--project] <alias>` subcommands, tab completion, and immediate live expansion updates.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
