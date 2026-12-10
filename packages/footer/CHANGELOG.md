@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
 ### Added
 
 - `contextColors` in `footer.json`: the colors of the context value and `(auto)` by context share, with a threshold for each. The thresholds were fixed at 70% and 90%. `false` colors both items like the other items.
@@ -39,5 +41,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Without a configuration, the footer matches pi's own footer.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/footer
+[0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-footer@0.2.0/packages/footer
 [0.1.1]: https://github.com/patrick-lindemann/pi-footer/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/patrick-lindemann/pi-footer/commits/v0.1.0
