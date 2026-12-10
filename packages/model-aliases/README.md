@@ -1,12 +1,62 @@
 # pi-model-aliases
 
-Model aliases for Pi that resolve to a different model for each provider. An alias such as `fast`, `balanced` or `strong` is a Pi model named `alias/<name>`. A preset maps each alias to a model and an effort level, and the provider of the session's model selects the preset. Cost, context limits and the transcript show the real model that answered.
+[![npm](https://img.shields.io/npm/v/%40patrick-lindemann%2Fpi-model-aliases)](https://www.npmjs.com/package/@patrick-lindemann/pi-model-aliases)
+[![Pi](https://img.shields.io/badge/pi-1.8%2B-blue)](https://pi.dev)
+[![License](https://img.shields.io/npm/l/%40patrick-lindemann%2Fpi-model-aliases)](https://github.com/patrick-lindemann/pi-extensions/blob/main/LICENSE)
+[![CI](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml/badge.svg)](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml)
 
-Use an alias wherever Pi or an extension takes a model:
+Define provider-aware model aliases (`alias/fast`, `alias/balanced`, `alias/strong`, or your own names) in [Pi](https://pi.dev). Presets map each alias to a real model and optional thinking effort, and Pi picks the preset from the active session's provider. Cost, context limits, and transcripts show the real model that answered.
 
-- [pi-subagents](https://github.com/tintinweb/pi-subagents): subagents get an alias from the call, their agent file or `defaultAlias`. See [Subagents](#subagents).
-- Extensions that make their own model calls, such as a session namer or a recap, when they accept `alias/<name>` as a model. See [Other extensions](#other-extensions).
-- `--model alias/<name>` and `/model`.
+## Features
+
+- Registers each alias as a virtual Pi model (`alias/<name>`) that works with `/model`, `--model`, subagents, and extensions.
+- Maps each session provider to a preset through `providerPresets`, with preset inheritance (`extends`) and mixed providers inside one preset.
+- Adds `/aliases` to inspect active mappings, switch presets for the current session, or return to automatic selection (`/aliases auto`).
+- Integrates with [pi-subagents](https://github.com/tintinweb/pi-subagents) through call parameters, agent frontmatter (`alias:`), `defaultAlias`, and an optional system prompt note.
+- Merges project-level `.pi/model-aliases.json` overrides over global `~/.pi/agent/model-aliases.json` settings.
+- Checks configured targets against the model catalog at startup and keeps tool follow-ups and retries on the same model so prompt caches and thinking signatures stay valid.
+
+## Usage
+
+Use `alias/<name>` anywhere Pi or a compatible extension accepts a model, including `--model alias/balanced` and `/model`.
+
+Run `/aliases` to see the active preset and the resolved model and effort for each alias. Pass a preset name to override the provider default for the current session, or return to automatic selection:
+
+| Command | Effect |
+| --- | --- |
+| `/aliases` | Show the preset in effect and each alias target |
+| `/aliases <preset>` | Apply `<preset>` for this session (autocompletes preset names) |
+| `/aliases auto` | Clear the session override and use `providerPresets` again |
+
+Pi saves the applied preset in the session file, so it persists across `/model`, `/reload`, resume, and fork.
+
+Each new user turn resolves its alias from the preset in effect at that moment. Tool follow-ups and retries stay on the model that answered last, so prompt caches and thinking signatures stay valid.
+
+## Subagents
+
+The orchestrator's system prompt receives a short note listing the active aliases, their current targets, and any configured descriptions so it can pick an alias on its own. Subagents do not receive this note.
+
+For an `Agent` tool call, the subagent's alias comes from the first rule that matches:
+
+1. The call passes `model: "alias/<name>"` to `Agent` or a workflow `agent()`. Passing a concrete model such as `opencode-go/glm-5.4` bypasses aliases.
+2. The agent file sets `alias:` in its frontmatter:
+
+   ```markdown
+   ---
+   name: reviewer
+   alias: strong
+   ---
+   ```
+
+3. The `defaultAlias` setting.
+
+If an agent file sets `model:`, that model stays because `pi-subagents` ranks it above the tool call. If `alias:` names an unknown alias, Pi warns at session start with the agent file path and falls back to `defaultAlias`. When no preset applies to the session's provider, `Agent` calls run unchanged on the orchestrator's model, and explicit `alias/<name>` calls follow `onMissingAlias`.
+
+## Other extensions
+
+Extensions can use `alias/<name>` when they look up the model in Pi's model registry and send requests through `ctx.modelRegistry.streamSimple()` or `ctx.modelRegistry.completeSimple()`. Pi does not resolve aliases for `complete()`, `stream()`, or direct `@earendil-works/pi-ai` calls; those fall back to the session's model or skip the request.
+
+For example, [pi-session-name](https://www.npmjs.com/package/@patrick-lindemann/pi-session-name) and [pi-session-recap](https://www.npmjs.com/package/@patrick-lindemann/pi-session-recap) accept `"model": "alias/fast"` in their config files.
 
 ## Install
 
@@ -16,13 +66,32 @@ Requires Pi 1.8 or later. [pi-subagents](https://github.com/tintinweb/pi-subagen
 pi install npm:@patrick-lindemann/pi-model-aliases
 ```
 
-## Quick start
+To try it for one session without other extensions:
 
-Create `~/.pi/agent/model-aliases.json`, then run `/reload`. If you set `PI_CODING_AGENT_DIR`, the file goes in that directory.
+```sh
+pi --no-extensions -e npm:@patrick-lindemann/pi-model-aliases
+```
+
+## Configuration
+
+Create `~/.pi/agent/model-aliases.json` (or `$PI_CODING_AGENT_DIR/model-aliases.json`), then run `/reload`. An optional `.pi/model-aliases.json` in a project merges over the global file: top-level keys override, `providerPresets` merges by provider, and `presets` merges by preset ID and alias key.
+
+Pi skips invalid entries and unknown keys and warns about them at session start. The old `providers` key is no longer read; Pi warns and points you to `presets` and `providerPresets`.
+
+<details>
+<summary>Full config example</summary>
 
 ```json
 {
+  "aliases": [
+    { "name": "fast", "description": "quick lookups and summaries" },
+    "balanced",
+    { "name": "strong", "description": "complex reasoning and reviews" }
+  ],
   "defaultAlias": "balanced",
+  "prompt": true,
+  "onMissingAlias": "session",
+  "checkCatalogOnStart": true,
   "presets": {
     "claude": {
       "fast": { "provider": "claude-code", "model": "claude-haiku-5-5", "effort": "low" },
@@ -39,68 +108,54 @@ Create `~/.pi/agent/model-aliases.json`, then run `/reload`. If you set `PI_CODI
       "strong": { "provider": "opencode-go", "model": "glm-5.4", "effort": "high" }
     }
   },
-  "providerPresets": { "claude-code": "claude", "default": "glm" }
+  "providerPresets": {
+    "claude-code": "claude",
+    "default": "glm"
+  }
 }
 ```
 
-With this file, a Claude session uses the `claude` preset and every other provider uses `glm`. `/aliases claude-glm` keeps Claude for `fast` and `strong` but sends `balanced` to GLM.
+</details>
 
-## Configuration
+### Top-level settings
 
-`~/.pi/agent/model-aliases.json` holds the global configuration. An optional `.pi/model-aliases.json` in a project merges over it (top-level keys override; `presets` and `providerPresets` merge by key).
+| Key | Default | Description |
+| --- | --- | --- |
+| `aliases` | `["fast", "balanced", "strong"]` | List of alias names (`string`) or `{ "name", "description" }` objects. Names use letters, digits, `.`, `-`, and `_`. Descriptions appear in the orchestrator's system prompt note. |
+| `defaultAlias` | none | Fallback alias for `Agent` subagent calls with no model and no frontmatter `alias:`. Must be listed in `aliases`. |
+| `prompt` | `true` | Controls the orchestrator's system prompt note: `true` for the built-in note, `false` to disable it, or a custom template string using `{aliases}` and `{defaultAlias}`. |
+| `onMissingAlias` | `"session"` | Behavior when no preset maps the requested alias: `"session"` falls back to the session's model with a warning; `"error"` throws an error. |
+| `checkCatalogOnStart` | `true` | Refreshes configured providers at session start and warns about targets missing from the model catalog. |
+| `presets` | `{}` | Map of preset IDs (any valid name except `"auto"`) to alias target tables. |
+| `providerPresets` | `{}` | Map of Pi provider IDs to preset IDs. Use `"default"` as the fallback for unmapped providers. |
 
-- `aliases` lists the alias names (default `["fast", "balanced", "strong"]`). Each item is a name string or `{ "name": "fast", "description": "quick lookups" }`. Descriptions appear in the orchestrator's system prompt note.
-- `defaultAlias` is the alias for a subagent whose call names no model and whose agent file sets no alias. It is optional and applies to subagents only.
-- `prompt` controls the orchestrator's system prompt note: `true` (default), `false` to disable, or a custom template string supporting `{aliases}` and `{defaultAlias}`.
-- `onMissingAlias` is `"session"` (default, fall back to the session's model with a warning) or `"error"` (throw when no preset sets the alias).
-- `checkCatalogOnStart` (`true` by default) refreshes configured providers at session start and warns about models not in the catalog.
-- `presets` maps each preset ID to a target per alias: `{ "provider": "<provider>", "model": "<model id>", "effort": "<level>" }`. Use the provider and model ID that `pi --list-models` shows. The aliases of one preset can use different providers. `extends` copies another preset's aliases first.
-- `effort` is optional: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. Without it, the request keeps the thinking level it asked for. If a model does not offer the level, Pi uses the nearest one it offers.
-- `providerPresets` maps the provider of the session's model to a preset ID. The key `default` covers all other providers.
+### Preset entries
 
-A preset does not have to set every alias. For an alias it leaves out, Pi uses the preset's parents (`extends`), then the `default` preset. If none of them sets the alias, the request runs on the session's model. Pi shows a warning at session start and each time a request uses that alias.
+Each preset object can inherit from another preset and define targets for any subset of `aliases`. Aliases inside one preset can point to different providers.
 
-At session start, Pi shows an error for each invalid entry. It warns about a model that is not in the model catalog. The old `providers` key is no longer read, and the error says where to move it. Run `/reload` after each change.
+| Key | Required | Description |
+| --- | --- | --- |
+| `extends` | no | Parent preset ID to copy targets from before applying this preset's overrides. |
+| `<alias>.provider` | yes | Real Pi provider ID from `pi --list-models` (cannot be `"alias"`). |
+| `<alias>.model` | yes | Model ID from `pi --list-models`. |
+| `<alias>.effort` | no | Thinking level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. If omitted, the request keeps its requested thinking level; if unsupported by the model, Pi picks the nearest supported level. |
 
-## Presets and `/aliases`
+### Resolution order
 
-- `/aliases <preset>` applies a preset to the current session. `/aliases auto` goes back to the provider's default preset.
-- `/aliases` alone shows the preset in effect and the model and effort of each alias. Preset names autocomplete.
-- The session file stores the applied preset, so it stays after `/model`, `/reload`, resume and fork.
-- Each new user turn takes its model from the preset in effect at that moment. Tool follow-ups and retries stay on the model that answered last, which keeps the prompt cache valid.
+When a request uses `alias/<name>`, Pi looks for a target in this order:
 
-## Subagents
+1. The active preset (from `/aliases <preset>`, else `providerPresets[<session-provider>]`, else `providerPresets.default`).
+2. Parent presets listed via `extends`.
+3. The preset named by `providerPresets.default`.
 
-The orchestrator's system prompt gets a short note that lists the aliases and their current models, so the orchestrator can pick an alias on its own. Subagents do not get the note.
-
-A subagent's alias comes from the first of these that applies:
-
-1. The call passes `model: "alias/<name>"` to the `Agent` tool or to a workflow `agent()`. A concrete model such as `opencode-go/glm-5.4` skips the aliases.
-2. The agent file sets `alias:` in its frontmatter:
-
-   ```markdown
-   ---
-   name: reviewer
-   alias: strong
-   ---
-   ```
-
-3. `defaultAlias`.
-
-An agent file with `model:` keeps that model, because pi-subagents ranks it above the call. If `alias:` names an alias that does not exist, Pi shows an error at session start that names the agent file, and the agent uses `defaultAlias`. If no preset applies, because the provider has no mapping and there is no `default`, calls stay unchanged and run on the orchestrator's model. A call that names an alias then also runs on the orchestrator's model, with a warning.
-
-## Other extensions
-
-An extension can use an alias when it looks up the model in Pi's model registry and sends the request with `ctx.modelRegistry.streamSimple()` or `completeSimple()`. Pi resolves the alias for these calls. It does not resolve an alias for `complete()` or `stream()`, or for requests sent with `@earendil-works/pi-ai` directly. Such an extension falls back to the session's model or makes no request.
-
-For example, [pi-session-name](https://www.npmjs.com/package/@patrick-lindemann/pi-session-name) and [pi-session-recap](https://www.npmjs.com/package/@patrick-lindemann/pi-session-recap) accept `"model": "alias/fast"` in their config files. Check each extension's documentation for its setting.
+If none of these defines the alias, `onMissingAlias` applies. Pi also warns at session start about presets that leave any alias unmapped.
 
 ## Limits
 
-- Steps 2 and 3 apply to `Agent` tool calls only, not to workflow `agent()` calls.
-- Agent files are read only from `~/.pi/agent/agents/`, `.agents/agents/` and `.pi/agents/`, not from Pi packages.
-- The `/agents` menu of pi-subagents does not show `alias:`.
-- If the "Scope models" setting of pi-subagents is on, add the `alias/<name>` models to `enabledModels` in Pi's `settings.json`.
+- Agent frontmatter `alias:` and `defaultAlias` apply to `Agent` tool calls only, not to workflow `agent()` calls.
+- Pi reads agent files only from `~/.pi/agent/agents/`, `.agents/agents/`, and `.pi/agents/`, not from Pi packages.
+- The `/agents` menu of `pi-subagents` does not display `alias:`.
+- If the "Scope models" setting in `pi-subagents` is enabled, add the `alias/<name>` models to `enabledModels` in Pi's `settings.json`.
 
 ## Develop
 

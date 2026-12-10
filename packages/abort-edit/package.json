@@ -1,7 +1,7 @@
 {
   "name": "@patrick-lindemann/pi-abort-edit",
   "version": "0.1.3",
-  "description": "Return an interrupted Pi prompt to the editor and remove it from the active chat",
+  "description": "Return an aborted Pi prompt to the editor on Esc and rewind the interrupted turn from the active chat",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
   "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/abort-edit#readme",
@@ -27,8 +27,16 @@
     "pi-extension",
     "extension",
     "abort",
+    "cancel",
+    "esc",
+    "escape",
+    "edit",
+    "rewind",
+    "undo",
     "recall",
-    "prompt"
+    "prompt",
+    "editor",
+    "tui"
   ],
   "pi": {
     "extensions": [

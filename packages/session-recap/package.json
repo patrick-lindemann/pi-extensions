@@ -1,7 +1,7 @@
 {
   "name": "@patrick-lindemann/pi-session-recap",
   "version": "0.1.0",
-  "description": "Shows a short recap of a Pi session when you come back to it after you were away",
+  "description": "Show a short recap of your Pi session when returning to an unfocused terminal, after idle time, on /resume or pi -c, or on demand with /recap",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
   "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/session-recap#readme",
@@ -27,8 +27,17 @@
     "pi-extension",
     "extension",
     "session",
+    "session-recap",
     "recap",
-    "summary"
+    "summary",
+    "resume",
+    "context",
+    "focus",
+    "idle",
+    "away",
+    "terminal",
+    "tui",
+    "coding-agent"
   ],
   "pi": {
     "extensions": [

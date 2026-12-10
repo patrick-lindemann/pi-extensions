@@ -1,7 +1,7 @@
 {
   "name": "@patrick-lindemann/pi-plan",
   "version": "0.1.0",
-  "description": "Minimal plan mode for pi: switch between plan and build modes with a shortcut or /mode",
+  "description": "Plan mode for Pi: toggle between build and read-only plan mode with /mode or a shortcut, enforced by macOS sandbox-exec and Linux bubblewrap",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
   "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/plan#readme",
@@ -28,7 +28,18 @@
     "extension",
     "plan",
     "plan-mode",
-    "read-only"
+    "build-mode",
+    "mode",
+    "read-only",
+    "sandbox",
+    "sandbox-exec",
+    "seatbelt",
+    "bubblewrap",
+    "bwrap",
+    "safety",
+    "guardrails",
+    "statusline",
+    "footer"
   ],
   "pi": {
     "extensions": [

@@ -1,20 +1,48 @@
 # pi-usage
 
-A [pi](https://github.com/earendil-works/pi-coding-agent) extension that shows
-subscription usage in pi's status line — the 5-hour, weekly and monthly quota
-windows of coding-plan subscriptions, with reset countdowns and warning colors —
-and a `/usage` panel with every limit and balance a provider reports.
+[![npm](https://img.shields.io/npm/v/%40patrick-lindemann%2Fpi-usage)](https://www.npmjs.com/package/@patrick-lindemann/pi-usage)
+[![Pi](https://img.shields.io/badge/pi-1.8%2B-blue)](https://pi.dev)
+[![License](https://img.shields.io/npm/l/%40patrick-lindemann%2Fpi-usage)](https://github.com/patrick-lindemann/pi-extensions/blob/main/LICENSE)
+[![CI](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml/badge.svg)](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml)
+
+Track coding-plan quotas, prepaid balances, and output speed in [Pi](https://pi.dev). `pi-usage` adds a live status entry for the active provider and a tabbed `/usage` panel for every provider you have credentials for.
 
 ![Screenshot](docs/screenshot.png)
 
+## Features
+
+- Live status line showing 5-hour, weekly, and monthly quota windows with reset countdowns and threshold colors.
+- Interactive `/usage` panel with progress bars, reset times, subscription plan names, and balances across 13 built-in providers.
+- Optional token output speed (`pi-usage.tps`) measured during streaming and finalized from reported output tokens.
+- Uses Pi's existing credentials and status API without replacing the footer, so it composes with footer extensions like `pi-footer`.
+- Keeps the last good snapshot if an endpoint fails, so transient errors never blank the display.
+- Supports custom HTTPS usage endpoints and per-provider formatting, colors, windows, and group filters.
+
+## Usage
+
+`pi-usage` registers two public status keys that appear on Pi's status line (or anywhere a footer extension places them):
+
+| Key | Value | Example |
+| --- | --- | --- |
+| `pi-usage.tps` | Output speed of the last response (when `speed.enabled` is `true`) | `TPS58` |
+| `pi-usage.quota` | Quota windows of the active model's provider | `16%/5h ↺3h 30%/F ↺4d` |
+
+Run `/usage` to open the tabbed panel for every supported provider that has models in Pi. The panel opens on the active model's provider. Use `/usage <provider>` (exact Pi provider ID or family ID) to jump straight to another provider.
+
+Inside the panel:
+
+- `Tab` or `←`/`→` switches providers (each tab loads on first open).
+- `r` refreshes the current tab.
+- `Esc` or `q` closes the panel.
+
 ## Supported providers
 
-| Provider | pi provider ids | Usage | Source |
+| Provider | Pi provider IDs | Data shown | Source |
 | --- | --- | --- | --- |
 | OpenAI Codex | `openai-codex`, `openai-codex-<n>` | 5-hour, weekly, model limits, credits | `chatgpt.com/backend-api/wham/usage` |
-| Claude Code / Anthropic | `claude-code`, `anthropic` | 5-hour, weekly, weekly Fable, Opus and Sonnet, extra usage | `api.anthropic.com/api/oauth/usage` |
+| Claude Code / Anthropic | `claude-code`, `anthropic` | 5-hour, weekly, Fable, Opus, Sonnet, extra usage | `api.anthropic.com/api/oauth/usage` |
 | Antigravity | `antigravity*` | 5-hour and weekly per model group | `agy --print /usage` |
-| Grok (SuperGrok) | any id containing `grok` | weekly or monthly credits, prepaid balance | `cli-chat-proxy.grok.com/v1/billing` |
+| Grok (SuperGrok) | any ID containing `grok` | weekly or monthly credits, prepaid balance | `cli-chat-proxy.grok.com/v1/billing` |
 | OpenCode Go | `opencode`, `opencode-go` | rolling 5-hour, weekly, monthly | `opencode.ai/zen/go/v1/usage` |
 | GLM Coding Plan | `zai*`, `glm*` | 5-hour, weekly, monthly (MCP) | `api.z.ai` / `open.bigmodel.cn` `api/monitor/usage/quota/limit` |
 | Kimi Code | `kimi*` | 5-hour, weekly, monthly | `api.kimi.com/coding/v1/usages` |
@@ -25,76 +53,46 @@ and a `/usage` panel with every limit and balance a provider reports.
 | Moonshot | `moonshot*` | balance | `api.moonshot.ai` / `api.moonshot.cn` `v1/users/me/balance` |
 | xAI API | `xai` | prepaid balance | `management-api.x.ai` |
 
-Most providers read credentials through pi's model registry (`getApiKeyAndHeaders`),
-so the extension works with whatever auth the provider already has configured — API
-keys as well as headers-only OAuth bearer tokens. Some providers use another login:
+Most providers read credentials through Pi's model registry (`getApiKeyAndHeaders`), covering both API keys and OAuth bearer tokens. Four providers read credentials elsewhere:
 
-- `claude-code` reads the credentials your Claude Code login stored (macOS Keychain or
-  `~/.claude/.credentials.json`). `anthropic` uses the Claude Pro/Max OAuth login
-  from pi's `/login`.
-- Antigravity runs the `agy` CLI that
-  [pi-antigravity-bridge](https://github.com/EstebanForge/pi-extensions) uses. The
-  `/usage` command of `agy` uses no tokens. Set `AGY_BIN` if `agy` is not on the
-  `PATH`. The status line shows the quota group of the active model.
-- Grok reads the token of `grok login` from `~/.grok/auth.json` (or `$GROK_HOME`), so
-  it works with Grok bridges that use the Grok CLI.
-- The xAI inference key cannot read billing. Set `XAI_MANAGEMENT_API_KEY` to a
-  Management API key and `XAI_TEAM_ID` to your team ID.
+- `claude-code` reads Claude Code's stored login (macOS Keychain or `~/.claude/.credentials.json`). `anthropic` uses Pi's `/login` OAuth token.
+- Antigravity runs `agy --print /usage` (uses no tokens). Set `AGY_BIN` if `agy` is not on `PATH`.
+- Grok reads `grok login` tokens from `~/.grok/auth.json` (or `$GROK_HOME`).
+- xAI inference keys cannot read billing. Set `XAI_MANAGEMENT_API_KEY` and `XAI_TEAM_ID`.
 
-DeepSeek, Moonshot and xAI report only a balance, so the status line has nothing
-to show for them. Use `/usage` instead.
-
-A failed or unparseable fetch keeps the last good snapshot, so a transient
-endpoint error or an undocumented API change never blanks the usage.
+DeepSeek, Moonshot, and xAI report only a balance, so they appear in `/usage` rather than the status line.
 
 ## Install
 
-```bash
+```sh
 pi install npm:@patrick-lindemann/pi-usage
 ```
 
-To install a specific release:
+To try it for one session without other extensions:
 
-```bash
-pi install npm:@patrick-lindemann/pi-usage@0.3.1
+```sh
+pi --no-extensions -e npm:@patrick-lindemann/pi-usage
 ```
 
-If you used `@patrick-lindemann/pi-usage-footer`, remove it first, because it
-replaces pi's footer and shows the usage a second time. `pi-usage` reads only `usage.json`. It ignores the
-`usage-footer.json` of the old package.
-
-## Usage
-
-The extension shows its data as status entries and never replaces pi's footer, so
-it works with any other extension. pi shows status entries on the status line below
-the stats, sorted by key. A footer extension can place each entry by its key:
-
-| Key | Text | Example |
-| --- | --- | --- |
-| `pi-usage.tps` | output speed of the last response, with `speed.enabled` | `TPS58` |
-| `pi-usage.usage` | usage of the active model | `16%/5h ↺3h 30%/F ↺4d` |
-
-The keys are part of the public interface. Their shared prefix keeps both entries
-next to each other in pi's order, with the speed first. An entry disappears when
-it has no value, for example when the active provider reports no usage.
-
-The `/usage` command opens a panel with a bar for every window and every balance
-the provider reports, including ones not selected for the status line, and the name of
-your subscription when the provider reports one. It has one tab
-for each supported provider that pi has models for, and starts on the provider of
-the active model. Press `Tab` or the arrow keys to switch providers, `r` to
-refresh, and `Esc` to close. A tab loads its usage when you open it.
-`/usage <provider>` starts on another provider, by pi provider id or family id.
+If you previously installed `@patrick-lindemann/pi-usage-footer`, remove it first so usage is not shown twice.
 
 ## Configuration
 
-Create `~/.pi/agent/usage.json` to override the defaults. This example shows every key:
+Create `~/.pi/agent/usage.json` (or `$PI_CODING_AGENT_DIR/usage.json`). All keys are optional. Changes take effect on the next session start, or immediately after `/reload`. Invalid values fall back to defaults and unknown keys produce a warning at session start.
+
+<details>
+<summary>Full config example (defaults and per-provider overrides)</summary>
 
 ```json
 {
   "refreshIntervalSeconds": 60,
   "providerOrder": ["claude-code", "openai-codex", "antigravity"],
-  "speed": { "enabled": false, "format": "TPS{value}", "color": "dim" },
+  "windows": ["fiveHour", "weekly"],
+  "speed": {
+    "enabled": false,
+    "format": "TPS{value}",
+    "color": "dim"
+  },
   "display": {
     "status": true,
     "format": "{percent}%/{label} ↺{reset}",
@@ -109,62 +107,89 @@ Create `~/.pi/agent/usage.json` to override the defaults. This example shows eve
       "critical": { "at": 90, "color": "error" }
     }
   },
-  "windows": ["fiveHour", "weekly"],
   "providers": {
-    "opencode": { "display": { "barColor": "green" }, "windows": ["fiveHour", "weekly", "monthly"] },
-    "claude-code": { "display": { "barColor": "#d97757" }, "windows": ["fiveHour", "weekly", "fable"] },
-    "antigravity": { "display": { "barColor": "gold" }, "groups": ["gemini", "claude"] },
-    "copilot": { "display": { "format": "{remaining}% left", "colors": false } },
-    "deepseek": { "enabled": false },
-    "my-provider": { "endpoints": "https://quota.example.com/usage" }
+    "claude-code": {
+      "enabled": true,
+      "windows": ["fiveHour", "weekly", "fable"],
+      "display": {
+        "barColor": "#d97757"
+      }
+    },
+    "antigravity": {
+      "groups": ["gemini", "claude"],
+      "display": {
+        "barColor": "gold"
+      }
+    },
+    "copilot": {
+      "display": {
+        "format": "{remaining}% left",
+        "colors": false
+      }
+    },
+    "deepseek": {
+      "enabled": false
+    },
+    "my-provider": {
+      "endpoints": ["https://quota.example.com/usage"]
+    }
   }
 }
 ```
 
-At the start of a session, pi shows a warning for each unknown key and each invalid value of the file, with the key
-and the value it expects. An invalid value falls back to its default.
+</details>
 
-### `speed`
+### Top-level settings
 
-`true` shows the output speed of the last response as the status entry
-`pi-usage.tps`, for example `TPS58`. `false` turns it off. An object sets the
-speed in detail: `enabled` turns it on, `format` is a template with `{value}` for
-the tokens per second, and `color` colors the entry like the colors below.
-Large speeds are shortened like pi's token counts, for example `TPS1.2k`. While a
-response streams, the speed is an estimate from the streamed text. When it ends,
-the speed comes from the output tokens the provider reports, and stays until the
-next response. The clock starts at the first output, so waiting for the model
-does not count. Reasoning tokens that the provider counts but does not stream
-make the final speed too high. Default: `false`.
+| Key | Default | Description |
+| --- | --- | --- |
+| `refreshIntervalSeconds` | `60` | Seconds between background refreshes. `0` disables polling (startup, model switch, turn completion, and `/usage` still refresh). |
+| `providerOrder` | `[]` | Tab order in `/usage`, by Pi provider ID or family ID. Unlisted providers follow. |
+| `windows` | profile default | Global window IDs to show in the status line, in order. Empty list hides status windows. |
+| `groups` | provider default | Case-insensitive name fragments of quota groups to show in `/usage`. Empty list shows all groups. |
+| `speed` | `false` | `true`, `false`, or `{ enabled, format, color }`. `format` uses `{value}` (default `"TPS{value}"`); `color` defaults to `"dim"`. |
+| `display` | see below | Global formatting and colors for the status line and `/usage` panel. |
+| `providers` | `{}` | Per-provider overrides keyed by exact Pi provider ID or family ID. |
 
 ### `display`
 
-The status entry and the `/usage` bars take these settings, and each provider
-can override `format`, `separator`, `resetFormat`, `barColor` and `colors` in its
-own `display`.
+Each provider can override `format`, `separator`, `resetFormat`, `barColor`, and `colors` inside `providers.<id>.display`.
 
-| Key | Default | Meaning |
+| Key | Default | Description |
 | --- | --- | --- |
-| `status` | `true` | `false` hides the usage from the status line. `/usage` still works. |
-| `format` | `"{percent}%/{label} ↺{reset}"` | The template of one window. See `format` below. |
-| `separator` | `" "` | The text between two windows of the status entry. |
-| `resetFormat` | `"compact"` | How `{reset}` shows the reset time. See `format` below. |
-| `barWidth` | `30` | The width of the `/usage` bars in characters. |
-| `barColor` | `"success"` | The color of the `/usage` bars below the warning threshold. |
-| `pinActiveProvider` | `true` | `false` orders the `/usage` tabs by `providerOrder` alone, without the provider of the active model first. |
-| `colors` | see above | The colors of the quota text and bars by used share, or `false`. See `colors` below. |
+| `status` | `true` | `false` hides `pi-usage.quota` from the status line while keeping `/usage`. |
+| `format` | `"{percent}%/{label} ↺{reset}"` | Template rendered once per status window. |
+| `separator` | `" "` | Text inserted between status windows. |
+| `resetFormat` | `"compact"` | How `{reset}` formats the reset time: `"compact"` (`1h12m`), `"clock"` (`15:30`, or `Mon 15:30` if >24h away), or `"both"` (`1h12m (15:30)`). |
+| `barWidth` | `30` | Width of `/usage` progress bars in characters. |
+| `barColor` | `"success"` | Bar color below the warning threshold. Accepts Pi theme colors, CSS color names, or `#hex`. |
+| `pinActiveProvider` | `true` | Keeps the active model's provider as the first tab in `/usage`. `false` follows `providerOrder` strictly. |
+| `colors` | `dim` / `warning` ≥80% / `error` ≥90% | Threshold colors `{ normal, warning: { at, color }, critical: { at, color } }` for status text and `/usage` bars, or `false` for uncolored output. |
 
-### `refreshIntervalSeconds`
+### `format` placeholders
 
-Seconds between periodic quota refreshes. The default is `60`. Set it to `0`
-to stop polling. Startup, model changes, completed runs, and `/usage` still
-refresh usage.
+| Placeholder | Expands to | Example |
+| --- | --- | --- |
+| `{percent}` | Used share, rounded | `42` |
+| `{remaining}` | `100` minus `{percent}` | `58` |
+| `{label}` | Short window label (`5h`, `D`, `W`, `M`, `F`) | `5h` |
+| `{reset}` | Reset time formatted by `resetFormat` | `1h12m` |
 
-### `windows`
+When a window has no reset time, `{reset}` and any punctuation directly before it (such as `↺`) are omitted.
 
-Each provider has a profile: the windows it can report, each with an ID. `windows`
-selects windows by ID, in display order. Without `windows`, each provider shows the
-windows its profile marks for the status line:
+### `providers.<id>`
+
+Overrides inherit independently: exact Pi provider ID → family ID → top-level settings → bundled defaults.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `enabled` | `true` | `false` disables polling, the status entry, and the `/usage` tab for this provider. |
+| `windows` | inherited | Window IDs to show in the status line for this provider. |
+| `groups` | inherited | Quota group fragments to show in `/usage` (Antigravity defaults to `["gemini"]`). |
+| `display` | inherited | Overrides for `format`, `separator`, `resetFormat`, `barColor`, and `colors`. |
+| `endpoints` | bundled | One HTTPS URL or an ordered fallback list of HTTPS URLs. Ignored by Antigravity, OpenRouter, and xAI. |
+
+### Window IDs by provider
 
 | Provider | Window IDs | Status line default |
 | --- | --- | --- |
@@ -177,95 +202,22 @@ windows its profile marks for the status line:
 | OpenRouter | `key` | `key` |
 | Custom providers | `fiveHour`, `daily`, `weekly`, `monthly` | `fiveHour` |
 
-A provider skips selected windows it does not report. An empty list hides the usage.
-Set `windows` under `providers` to choose per provider, for example
-`"claude-code": { "windows": ["fiveHour", "weekly", "fable"] }`.
+### Custom endpoints
 
-### `format`
-
-A template rendered once per displayed window:
-
-| Placeholder | Expands to | Example |
-| --- | --- | --- |
-| `{percent}` | used percent, rounded | `42` |
-| `{remaining}` | 100 minus used percent | `58` |
-| `{label}` | short window label: `5h`, `D`, `W`, `M`, `F` (Fable) | `5h` |
-| `{reset}` | time until reset, in the `resetFormat` | `1h12m` |
-
-`resetFormat` sets the text of `{reset}`:
-
-| Value | Example | Meaning |
-| --- | --- | --- |
-| `compact` | `1h12m`, `3d4h` | The time until the reset. |
-| `clock` | `15:30`, `Mon 15:30` | The local time of the reset. It names the weekday when the reset is more than a day away. |
-| `both` | `1h12m (15:30)` | Both. |
-
-When the reset time is unknown, `{reset}` together with any decoration directly
-before it (like `↺`) is removed. Default: `"{percent}%/{label} ↺{reset}"`.
-
-### `colors`
-
-By default, quota text uses `dim` below 80% used, `warning` from 80%, and
-`error` from 90%. Set `colors` to `false` for plain quota text and uncolored
-bars. Use Pi theme names, CSS color names such as `lightgray`, or hex values
-such as `#ff5555`. Set `warning.at` and `critical.at` to change the thresholds.
-They use the rounded used percentage, and `critical` takes priority. The `/usage`
-bars use the same thresholds and colors.
-
-### `barColor`
-
-The color of the `/usage` bars below the warning threshold. Use the same color
-formats as `colors`. Set it under `providers` to give each provider its own
-color. Default: `success`.
-
-### `groups`
-
-Some providers split their quota into groups, such as the model groups of
-Antigravity and MiniMax. `groups` lists name fragments of the groups that `/usage`
-shows, case-insensitive. An empty list shows all groups. Antigravity shows only
-`["gemini"]` by default. Set `groups` under `providers` to choose per provider.
-
-### `providerOrder`
-
-The order of the `/usage` tabs, by Pi provider ID or family ID. With
-`display.pinActiveProvider`, which is on by default, the provider of the active
-model always comes first. Providers not in the list follow in their usual order.
-
-### `providers`
-
-Set `enabled` to `false` to turn a provider off. It then has no status entry and
-no `/usage` tab. Each provider can also override `windows`, `groups`, and the
-`display` settings `format`, `separator`, `resetFormat`, `barColor` and `colors`
-in its own `display` object. Fields inherit independently: exact Pi provider ID,
-then family ID, then root settings, then bundled defaults. A `colors` object
-re-enables colors after `false`, starting from the bundled palette. Use the
-family IDs from the `id` field of the [provider classes](src/providers) for
-family overrides.
-
-Set `endpoints` inside a provider to one HTTPS URL or an ordered list of fallback
-URLs. If neither the exact nor the family override has a valid URL, built-in
-providers use their bundled endpoints. Built-in providers keep their response
-format and authentication. Antigravity, OpenRouter and xAI ignore `endpoints`.
-
-To add a provider, use its exact Pi provider ID and point it at an endpoint that
-returns quota windows in this format:
+To add an unsupported provider, configure its exact Pi provider ID with an `endpoints` URL that returns JSON with any subset of `fiveHour`, `daily`, `weekly`, and `monthly`:
 
 ```json
-{"fiveHour": {"usedPercent": 42, "resetAt": 1900000000000}}
+{ "fiveHour": { "usedPercent": 42, "resetAt": 1900000000000 } }
 ```
 
-Use `fiveHour`, `daily`, `weekly`, or `monthly`. `usedPercent` must be between 0 and 100.
-`resetAt` is optional and uses Unix milliseconds. If the provider returns a
-different JSON format, use an adapter endpoint that converts it to this format.
+`usedPercent` must be between `0` and `100`; `resetAt` is optional Unix milliseconds. Pi sends the provider's configured credential as a bearer token and does not follow redirects, so configure only URLs you trust.
 
-Pi must already have credentials for the model. The extension sends the
-provider credential as a bearer token, so configure only URLs you trust.
-Requests do not follow redirects. Run `/reload` after changing the config.
+## Limits
 
-## Caveats
+- Subscription usage endpoints are undocumented and may change shape without notice. Balance endpoints for DeepSeek, OpenRouter, Moonshot, and xAI are documented.
+- `pi-usage` is read-only: it never writes credentials or triggers OAuth refreshes, so Kimi Code and Grok CLI tokens go stale until their owning CLI renews them.
+- For `speed`, reasoning tokens that a provider counts in `usage.output` without streaming text deltas inflate the final tokens-per-second figure.
 
-The subscription usage endpoints are undocumented; expect occasional shape drift.
-The balance endpoints of DeepSeek, OpenRouter, Moonshot and xAI are documented.
-The extension is read-only: it never writes credentials and never triggers OAuth
-refreshes — Kimi Code and Grok CLI tokens therefore go stale until the owning CLI
-renews them.
+## Develop
+
+See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md) in the repository root.

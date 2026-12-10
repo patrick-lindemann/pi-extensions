@@ -1,7 +1,7 @@
 {
   "name": "@patrick-lindemann/pi-usage",
   "version": "0.3.1",
-  "description": "Subscription usage and balances in pi's status line and a /usage panel for Codex, Claude, Antigravity, Grok, OpenCode, GLM, Kimi, MiniMax, Copilot, DeepSeek, OpenRouter, Moonshot and xAI",
+  "description": "Track subscription quotas, rate limits, balances, and token speed in Pi's status line and a /usage panel for Claude, Codex, Copilot, Antigravity, Grok, GLM, Kimi, MiniMax, OpenCode, OpenRouter, DeepSeek, Moonshot, and xAI",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
   "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/usage#readme",
@@ -31,7 +31,17 @@
     "rate-limits",
     "subscription",
     "balances",
-    "statusline"
+    "billing",
+    "credits",
+    "statusline",
+    "footer",
+    "tokens-per-second",
+    "tps",
+    "claude",
+    "codex",
+    "copilot",
+    "openrouter",
+    "deepseek"
   ],
   "pi": {
     "extensions": [
