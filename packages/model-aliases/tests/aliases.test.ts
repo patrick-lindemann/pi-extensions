@@ -372,7 +372,7 @@ test("only the first instance registers the aliases and the command, and it unre
   const root = startExtension(t, CONFIG);
   const child = startExtension(t, CONFIG);
   assert.deepEqual([...root.routers.keys()], ["fast", "balanced", "strong"]);
-  assert.ok(root.commands.has("aliases"));
+  assert.ok(root.commands.has("model-aliases"));
   assert.equal(child.routers.size, 0);
   assert.equal(child.commands.size, 0);
   assert.ok(child.handlers.has("tool_call"));
@@ -382,31 +382,48 @@ test("only the first instance registers the aliases and the command, and it unre
   assert.equal(startExtension(t, CONFIG).routers.size, 3);
 });
 
-test("/aliases applies a preset, stores it in the session and returns to auto", async (t) => {
+test("/model-aliases shows, lists, applies a preset, stores it in the session and returns to auto", async (t) => {
   const ext = startExtension(t, CONFIG);
-  const aliases = ext.commands.get("aliases");
-  assert.ok(aliases);
+  const cmd = ext.commands.get("model-aliases");
+  assert.ok(cmd);
   const router = ext.routers.get("balanced");
   assert.ok(router);
   const route = async () => router(USER_REQUEST, ext.ctx);
   const lastNotice = () => ext.notify.mock.calls.at(-1)?.arguments[0];
 
   assert.deepEqual(
-    aliases.getArgumentCompletions("cl")?.map((item) => item.value),
-    ["claude", "claude-glm"],
+    cmd.getArgumentCompletions("")?.map((item) => item.value),
+    ["show", "list", "use"],
+  );
+  assert.deepEqual(
+    cmd.getArgumentCompletions("use cl")?.map((item) => item.value),
+    ["use claude", "use claude-glm"],
   );
   assert.equal((await route()).model.id, "claude-sonnet-5-5");
 
-  await aliases.handler("claude-glm", ext.ctx);
+  await cmd.handler("", ext.ctx);
+  assert.match(lastNotice(), /^Preset claude \(default for claude-code\)/);
+
+  await cmd.handler("list", ext.ctx);
+  assert.match(lastNotice(), /^Presets:\n {2}claude \(active\): /);
+  assert.match(lastNotice(), /\n {2}claude-glm: /);
+
+  await cmd.handler("use claude-glm", ext.ctx);
   assert.equal((await route()).model.id, "glm-5.4");
   assert.deepEqual(ext.entries.at(-1)?.data, { preset: "claude-glm" });
   assert.match(lastNotice(), /^Preset claude-glm \(applied\)\n {2}fast: claude-code\/claude-haiku-5-5 · low\n/);
 
-  await aliases.handler("nope", ext.ctx);
+  await cmd.handler("use nope", ext.ctx);
   assert.match(lastNotice(), /Unknown preset "nope"/);
   assert.equal((await route()).model.id, "glm-5.4");
 
-  await aliases.handler("auto", ext.ctx);
+  await cmd.handler("use", ext.ctx);
+  assert.match(lastNotice(), /Usage: \/model-aliases use <preset\|auto>/);
+
+  await cmd.handler("bogus", ext.ctx);
+  assert.match(lastNotice(), /Unknown subcommand "bogus"/);
+
+  await cmd.handler("use auto", ext.ctx);
   assert.equal((await route()).model.id, "claude-sonnet-5-5");
   assert.match(lastNotice(), /^Preset claude \(default for claude-code\)/);
 });
@@ -443,7 +460,7 @@ test("before_agent_start adds a note with the aliases of the preset in effect", 
       'Pass model "alias/<name>" to Agent or workflow agent() to pick a subagent model. ' +
       "Without a model, a subagent uses its agent file's alias, else balanced.",
   );
-  await ext.commands.get("aliases")?.handler("claude-glm", ext.ctx);
+  await ext.commands.get("model-aliases")?.handler("use claude-glm", ext.ctx);
   assert.match(String(run(ext.handlers, ext.ctx)["model-aliases"]), /balanced \(opencode-go\/glm-5\.4 · high\)/);
   ext.shutdown();
 

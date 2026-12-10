@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `/model-aliases list` lists all configured presets and their alias targets.
+
+### Changed
+
+- **Breaking:** Renamed `/aliases` to `/model-aliases` with explicit subcommands: `show` (default), `list`, and `use <preset|auto>`.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added
