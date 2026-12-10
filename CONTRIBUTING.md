@@ -23,16 +23,20 @@ Work on `develop` or on a branch from it, and open pull requests into `develop`.
 
 ## Releases
 
-Each package has its own version and releases on its own. On `develop`, prepare a release for each package you want to publish:
+Each package has its own version and releases on its own. Keep `develop` on `[Unreleased]`; never bump versions on `develop`.
+
+To release one or more packages, create a release branch from `develop` (or `main`), run `npm run release` for each package you want to publish, and open a pull request into `main`:
 
 ```sh
-npm run release -- <folder> <patch|minor|major|x.y.z>
-npm run release -- usage patch
+git switch -c release/usage-0.4.0
+npm run release -- usage minor   # or patch, major, or x.y.z
+git commit -am "Release pi-usage 0.4.0"
+git push -u origin release/usage-0.4.0
 ```
 
-The script raises `version` in the package's `package.json`, moves the `[Unreleased]` entries of its `CHANGELOG.md` under the new version, adds the release link and updates `package-lock.json`. It refuses a release without `[Unreleased]` entries. It does not commit, push or publish. Review the changes and commit them.
+The script raises `version` in the package's `package.json`, moves the `[Unreleased]` entries of its `CHANGELOG.md` under the new version, adds the tag link and updates `package-lock.json`. It refuses a release without `[Unreleased]` entries. It does not commit, push or publish.
 
-Then open a pull request from `develop` into `main` and merge it. GitHub Actions checks the code and runs the tests. For each package whose version is not on npm, it publishes the package and creates the git tag `<package>@<version>`, for example `pi-usage@0.3.2`. Packages without a new version stay as they are.
+When the PR is merged into `main`, GitHub Actions (`release.yml`) checks the code, runs the tests, and publishes only the packages whose version is not on npm yet, then creates a git tag `<package>@<version>` (for example `pi-usage@0.4.0`). Unchanged packages are skipped. After merging, sync `main` back into `develop`.
 
 To see the changes of a package since its last release: `git log pi-usage@0.3.2..develop -- packages/usage`.
 
