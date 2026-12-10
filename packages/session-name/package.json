@@ -1,0 +1,42 @@
+{
+  "name": "@patrick-lindemann/pi-session-name",
+  "version": "0.1.0",
+  "description": "Names Pi sessions automatically from the first prompt with a small model",
+  "license": "MIT",
+  "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
+  "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/session-name#readme",
+  "bugs": {
+    "url": "https://github.com/patrick-lindemann/pi-extensions/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/patrick-lindemann/pi-extensions.git",
+    "directory": "packages/session-name"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "files": [
+    "src",
+    "CHANGELOG.md"
+  ],
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "extension",
+    "session",
+    "session-name",
+    "title"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
+  }
+}
