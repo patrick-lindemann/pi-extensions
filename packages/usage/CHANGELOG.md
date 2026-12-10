@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** the quota status key is renamed from `pi-usage.usage` to `pi-usage.quota`. Update any `footer.json` reference from `status:pi-usage.usage` to `status:pi-usage.quota`.
 - **Breaking:** the settings of the status entry moved into `display`: `format`, `barColor` and `quotaColors` (now `colors`) are keys of `display`, and `tokenSpeed` is now `speed`. The root keys `format`, `barColor`, `quotaColors` and `tokenSpeed` are no longer read. Under `providers`, the settings `format`, `separator`, `resetFormat`, `barColor` and `colors` are keys of a `display` object. `windows` and `groups` stay where they were. See the README for the new structure.
 
 ### Removed

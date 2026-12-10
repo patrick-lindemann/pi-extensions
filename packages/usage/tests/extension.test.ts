@@ -25,12 +25,12 @@ test("shows usage and speed as separate status entries without replacing the foo
   const { configPath, handlers, statuses, ctx } = await _start(t, { refreshIntervalSeconds: 45, speed: true });
   const schedule = _readMock(globalThis.setInterval);
   await _settle();
-  assert.deepEqual([...statuses], [["pi-usage.usage", "42%/5h"]]);
+  assert.deepEqual([...statuses], [["pi-usage.quota", "42%/5h"]]);
 
   // The speed is its own entry, so a footer can place it apart from the usage.
   _measureSpeed(t, handlers);
   assert.equal(statuses.get("pi-usage.tps"), "TPS50");
-  assert.equal(statuses.get("pi-usage.usage"), "42%/5h");
+  assert.equal(statuses.get("pi-usage.quota"), "42%/5h");
   assert.equal(await readFile(configPath, "utf8"), JSON.stringify({ refreshIntervalSeconds: 45, speed: true }));
   assert.equal(schedule.mock.calls[0]?.arguments[1], 45_000);
   _readHandler(handlers, "session_shutdown")();
@@ -45,11 +45,11 @@ test("shows usage and speed as separate status entries without replacing the foo
 
   // A model without usage data removes the entry instead of leaving the last provider's usage.
   await _readHandler(handlers, "model_select")({}, { ...ctx, model: { id: "local", provider: "ollama" } });
-  assert.equal(statuses.has("pi-usage.usage"), false);
+  assert.equal(statuses.has("pi-usage.quota"), false);
 
   await writeFile(configPath, JSON.stringify({ providers: { "openai-codex": { enabled: false } } }));
   await _readHandler(handlers, "session_start")({}, ctx);
-  assert.equal(statuses.has("pi-usage.usage"), false);
+  assert.equal(statuses.has("pi-usage.quota"), false);
 });
 
 test("omits the status entry with display.status false, but keeps /usage and notifies config problems", async (t) => {
@@ -59,7 +59,7 @@ test("omits the status entry with display.status false, but keeps /usage and not
     providers: { zai: { display: "blue" } },
   });
   await _settle();
-  assert.equal(statuses.has("pi-usage.usage"), false);
+  assert.equal(statuses.has("pi-usage.quota"), false);
   assert.deepEqual(notes, [
     'pi-usage: Unknown key "tokenSpeed".',
     'pi-usage: Invalid value for "providers.zai.display": "blue". Use an object.',
@@ -75,7 +75,7 @@ test("omits the status entry with display.status false, but keeps /usage and not
   notes.length = 0;
   await _readHandler(handlers, "session_start")({}, ctx);
   await _settle();
-  assert.equal(statuses.get("pi-usage.usage"), "42%/5h");
+  assert.equal(statuses.get("pi-usage.quota"), "42%/5h");
   assert.deepEqual(notes, []);
 });
 
@@ -110,7 +110,7 @@ test("formats the speed and joins the status windows as the configuration sets",
       hour: "2-digit",
       minute: "2-digit",
     });
-  assert.equal(statuses.get("pi-usage.usage"), `dim:42%/5h ↺${clock(3_600)} · dim:10%/W ↺${weekdayClock(2 * 86_400)}`);
+  assert.equal(statuses.get("pi-usage.quota"), `dim:42%/5h ↺${clock(3_600)} · dim:10%/W ↺${weekdayClock(2 * 86_400)}`);
 });
 
 test("orders the /usage providers without the active one first when it is not pinned", async (t) => {
@@ -140,10 +140,10 @@ test("does not wait for the usage request before the session or model switch goe
   const { handlers, statuses, ctx } = await _start(t, {}, () => request.promise);
   // Both handlers return while the request is still open.
   await _readHandler(handlers, "model_select")({}, ctx);
-  assert.equal(statuses.has("pi-usage.usage"), false);
+  assert.equal(statuses.has("pi-usage.quota"), false);
   request.resolve(_usage(42));
   await _settle();
-  assert.equal(statuses.get("pi-usage.usage"), "42%/5h");
+  assert.equal(statuses.get("pi-usage.quota"), "42%/5h");
 });
 
 test("stops refreshing after a shutdown during the first request", async (t) => {
@@ -164,7 +164,7 @@ test("stops refreshing after a shutdown during the first request", async (t) => 
   request.resolve(_usage(42));
   await _settle();
   assert.equal(calls, 1);
-  assert.equal(statuses.has("pi-usage.usage"), false);
+  assert.equal(statuses.has("pi-usage.quota"), false);
 });
 
 test("keeps the newest of two overlapping refreshes", async (t) => {
@@ -177,7 +177,7 @@ test("keeps the newest of two overlapping refreshes", async (t) => {
   await _settle();
   first.resolve(_usage(10));
   await _settle();
-  assert.equal(statuses.get("pi-usage.usage"), "60%/5h");
+  assert.equal(statuses.get("pi-usage.quota"), "60%/5h");
 });
 
 test("shows the panel within the terminal width, refreshes on r and closes on Esc", async (t) => {

@@ -8,9 +8,9 @@ import type { Snapshot } from "./usage.ts";
 
 /**
  * Keys of the extension's entries in Pi's shared status line. They are public: footer extensions place the entries by
- * key. The shared prefix keeps both entries next to each other in Pi's alphabetical order, speed first.
+ * key. The shared prefix keeps both entries next to each other in Pi's alphabetical order, quota first.
  */
-export const statusKeys = { speed: "pi-usage.tps", usage: "pi-usage.usage" } as const;
+export const statusKeys = { quota: "pi-usage.quota", speed: "pi-usage.tps" } as const;
 
 /** Shortest time between two live speed updates, so that the number stays readable while it streams. */
 const speedUpdateMs = 250;
@@ -156,7 +156,7 @@ export function registerExtension(pi: ExtensionAPI): void {
   /** Shows the usage of the active model, or removes the entry when its provider has none. */
   function _updateStatus(): void {
     if (statusCtx?.hasUI) {
-      statusCtx.ui.setStatus(statusKeys.usage, _formatActive(statusCtx));
+      statusCtx.ui.setStatus(statusKeys.quota, _formatActive(statusCtx));
     }
   }
 
