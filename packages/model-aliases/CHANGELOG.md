@@ -32,6 +32,6 @@
 - Apply a preset to a session with `/tiers <preset>`, return to the provider default with `/tiers auto`, and show the tiers in effect with `/tiers`.
 - Tell the orchestrator in its system prompt which tiers exist and which model each uses, so that it picks a tier for `Agent` and workflow `agent()` calls.
 
-[Unreleased]: https://github.com/patrick-lindemann/pi-model-aliases/compare/v0.1.1...HEAD
-[0.1.1]: https://github.com/patrick-lindemann/pi-model-aliases/compare/v0.1.0...v0.1.1
-[0.1.0]: https://github.com/patrick-lindemann/pi-model-aliases/releases/tag/v0.1.0
+[Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/model-aliases
+[0.1.1]: https://github.com/patrick-lindemann/pi-subagent-tiers/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/patrick-lindemann/pi-subagent-tiers/releases/tag/v0.1.0

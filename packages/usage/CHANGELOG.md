@@ -90,7 +90,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Migrates the legacy `chatgpt-limit.json` configuration and the old
   `quotaWindow`/`displayMode` keys automatically.
 
-[Unreleased]: https://github.com/patrick-lindemann/pi-usage/compare/v0.3.1...develop
+[Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/usage
 [0.3.1]: https://github.com/patrick-lindemann/pi-usage/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/patrick-lindemann/pi-usage/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/patrick-lindemann/pi-usage/compare/v0.2.0...v0.2.1

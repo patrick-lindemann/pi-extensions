@@ -36,10 +36,4 @@ pi install npm:@patrick-lindemann/pi-command-aliases
 
 ## Develop
 
-```sh
-npm install
-npm run check
-npm test
-```
-
-Use `npm run format` to apply Biome fixes.
+See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md) in the repository root.
