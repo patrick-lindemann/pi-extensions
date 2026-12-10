@@ -44,6 +44,7 @@ test("wrapCommand quotes commands for both sandboxes", () => {
 const sandbox = detectSandbox();
 
 test("the detected sandbox blocks writes outside the roots and allows them inside", { skip: !sandbox }, () => {
+  assert.ok(sandbox);
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-plan-sbx-")));
   const project = realpathSync(mkdtempSync(join(tmpdir(), "pi-plan-project-")));
   try {

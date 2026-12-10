@@ -88,10 +88,4 @@ pi-plan reloads `plan.json` on every new session (run `/reload` to apply changes
 
 ## Develop
 
-```sh
-npm ci
-npm run check
-npm test
-```
-
-Use `npm run format` to apply Biome fixes.
+See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md) in the repository root.
