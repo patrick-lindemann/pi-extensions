@@ -1,0 +1,56 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # npm trusted publishing exchanges this OIDC token for a short-lived publish token.
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - name: Publish new package versions and create releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for dir in packages/*/; do
+            dir=${dir%/}
+            package=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            tag="${package#@*/}@$version"
+
+            published=$(npm view "$package@$version" version --json 2>/dev/null || true)
+            if [[ "$published" == "\"$version\"" ]]; then
+              echo "$package@$version is on npm already."
+            else
+              npm publish --workspace "$dir"
+            fi
+
+            if gh release view "$tag" >/dev/null 2>&1; then
+              continue
+            fi
+            if [[ -n "$(git ls-remote origin "refs/tags/$tag")" ]]; then
+              echo "Tag $tag exists without a release. Choose an unused version." >&2
+              exit 1
+            fi
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$package $version" --notes "See [CHANGELOG.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$tag/$dir/CHANGELOG.md)."
+          done

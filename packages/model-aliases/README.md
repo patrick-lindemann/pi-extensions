@@ -99,10 +99,4 @@ For example, an extension that takes a model setting can use `"alias/fast"` for 
 
 ## Develop
 
-```sh
-npm install
-npm run check
-npm test
-```
-
-`npm run format` applies Biome fixes.
+See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md) in the repository root.

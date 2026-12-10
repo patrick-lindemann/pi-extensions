@@ -26,6 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Columns spread evenly across the line, so a line can have any number of columns.
 - Without a configuration, the footer matches pi's own footer.
 
-[Unreleased]: https://github.com/patrick-lindemann/pi-footer/compare/v0.1.1...develop
+[Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/footer
 [0.1.1]: https://github.com/patrick-lindemann/pi-footer/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/patrick-lindemann/pi-footer/commits/v0.1.0

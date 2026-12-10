@@ -53,10 +53,10 @@ endpoint error or an undocumented API change never blanks the usage.
 pi install npm:@patrick-lindemann/pi-usage
 ```
 
-To install a specific release from GitHub:
+To install a specific release:
 
 ```bash
-pi install git:github.com/patrick-lindemann/pi-usage@v0.3.0
+pi install npm:@patrick-lindemann/pi-usage@0.3.1
 ```
 
 If you used `@patrick-lindemann/pi-usage-footer`, remove it first, because it
