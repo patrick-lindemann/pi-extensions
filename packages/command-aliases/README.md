@@ -14,7 +14,7 @@ Define short aliases for [Pi](https://pi.dev) slash commands, including built-in
 - Passes through any extra arguments typed after the alias.
 - Adds every alias to Pi's `/` autocomplete menu, with a custom `description` or a default `"Alias for /<target>"` label.
 - Adds `/command-aliases` (`list`, `set`, `delete`) to inspect and edit global or project aliases without opening the JSON file.
-- Merges global aliases from `~/.pi/agent/command-aliases.json` with per-project overrides in `.pi/command-aliases.json`.
+- Merges global aliases from `~/.pi/agent/command-aliases.json` with per-project overrides in `.pi/command-aliases.json` in trusted projects.
 - Wraps any editor component registered by an earlier extension.
 
 ## Usage
@@ -51,7 +51,7 @@ pi --no-extensions -e npm:@patrick-lindemann/pi-command-aliases
 
 ## Configuration
 
-Create `~/.pi/agent/command-aliases.json` (or `$PI_CODING_AGENT_DIR/command-aliases.json`). To add or override aliases for a single repository, create `.pi/command-aliases.json` in the project directory. Matching keys in the project file override the global file. Changes take effect on the next session start, or immediately after `/reload`. Invalid entries and unknown keys are skipped and produce a warning at session start.
+Create `~/.pi/agent/command-aliases.json` (or `$PI_CODING_AGENT_DIR/command-aliases.json`). In trusted projects, you can add or override aliases for a single repository in `.pi/command-aliases.json`. Matching keys in the project file override the global file. Changes take effect on the next session start, or immediately after `/reload`. Invalid entries, the reserved `command-aliases` name, and unknown keys are skipped with a warning at session start, and aliases that shadow existing commands produce a warning.
 
 ```json
 {
@@ -81,6 +81,7 @@ Leading slashes on alias names and targets are optional (`"/clear": "/new"` work
 
 - Aliases expand only in the interactive terminal editor (`tui` mode), because Pi handles built-in commands inside the editor. Running an alias in print or RPC mode shows a warning instead.
 - The extension wraps any editor component installed before it at session start. An extension that replaces the editor later without wrapping the existing one disables alias expansion.
+- An alias named like an existing command takes over that name in the editor, and the original command becomes unreachable there. `/command-aliases set` and session start only warn. The check knows Pi's built-in commands and registered extension, prompt and skill commands. It does not detect hidden Pi commands such as `/debug`.
 - Aliases expand once per submission. An alias whose target is another alias does not chain.
 
 ## Develop
