@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Required Pi 1.2.0 or later as a peer dependency.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
