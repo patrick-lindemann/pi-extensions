@@ -38,15 +38,19 @@ export function bumpVersion(current: string, bump: string): string {
  * tag link below the `[Unreleased]` link. Throws when `[Unreleased]` has no entries.
  */
 export function releaseChangelog(changelog: string, name: string, dir: string, version: string, date: string): string {
+  if (changelog.includes("\r")) {
+    throw new Error("CHANGELOG.md has CRLF line endings; convert it to LF");
+  }
   const match = /^## \[Unreleased\]\n([\s\S]*?)(?=^## \[|^\[Unreleased\]:|(?![\s\S]))/m.exec(changelog);
   if (!match || match[1].trim() === "") {
     throw new Error("CHANGELOG.md has no entries under ## [Unreleased]");
   }
   const section = `## [Unreleased]\n\n## [${version}] - ${date}\n\n${match[1].trim()}\n\n`;
-  const released = changelog.replace(match[0], section);
+  // Replacer functions keep `$&` and `$$` in changelog entries literal.
+  const released = changelog.replace(match[0], () => section);
   const link = `[${version}]: ${REPOSITORY}/tree/${name}@${version}/packages/${dir}`;
   return /^\[Unreleased\]: .*$/m.test(released)
-    ? released.replace(/^(\[Unreleased\]: .*)$/m, `$1\n${link}`)
+    ? released.replace(/^(\[Unreleased\]: .*)$/m, (line) => `${line}\n${link}`)
     : `${released.trimEnd()}\n\n${link}\n`;
 }
 

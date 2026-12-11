@@ -32,25 +32,4 @@ jobs:
       - name: Publish new package versions and push tags
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for dir in packages/*/; do
-            dir=${dir%/}
-            package=$(node -p "require('./$dir/package.json').name")
-            version=$(node -p "require('./$dir/package.json').version")
-            tag="${package#@*/}@$version"
-
-            published=$(npm view "$package@$version" version --json 2>/dev/null || true)
-            if [[ "$published" == "\"$version\"" ]]; then
-              echo "$package@$version is on npm already."
-            else
-              npm publish --workspace "$dir"
-            fi
-
-            if [[ -n "$(git ls-remote origin "refs/tags/$tag")" ]]; then
-              echo "Tag $tag exists already."
-            else
-              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
-              echo "Created tag $tag."
-            fi
-          done
+        run: node scripts/publish-release.ts
