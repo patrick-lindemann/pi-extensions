@@ -1,10 +1,5 @@
 import type { Message } from "@earendil-works/pi-ai";
-import {
-  type ContextEditEntry,
-  convertToLlm,
-  type ProjectedSessionEntry,
-  type SessionEntry,
-} from "@earendil-works/pi-coding-agent";
+import { convertToLlm, type ProjectedSessionEntry } from "@earendil-works/pi-coding-agent";
 import type { ContextConfig } from "./config.ts";
 
 const RECENT_MESSAGE_WINDOW = 30;
@@ -27,24 +22,19 @@ function extractText(content: Message["content"]): string {
     .join("\n");
 }
 
-function findInitialTask(entries: SessionEntry[]): string | undefined {
-  const edits = new Map<string, ContextEditEntry["replacement"]>();
-  for (const entry of entries) {
-    if (entry.type === "context_edit") {
-      edits.set(entry.targetId, entry.replacement);
-    }
-  }
-  for (const entry of entries) {
-    if (entry.type !== "message" || entry.message.role !== "user") {
+function findInitialTask(entries: readonly ProjectedSessionEntry[]): string | undefined {
+  for (const { sourceEntry, messages } of entries) {
+    if (sourceEntry.type === "compaction" || sourceEntry.type === "branch_summary") {
       continue;
     }
-    const replacement = edits.get(entry.id);
-    if (replacement === null) {
-      continue;
-    }
-    const initialTask = extractText((replacement?.content ?? entry.message.content) as Message["content"]).trim();
-    if (initialTask) {
-      return initialTask;
+    for (const message of messages) {
+      if (message.role !== "user") {
+        continue;
+      }
+      const initialTask = extractText(message.content as Message["content"]).trim();
+      if (initialTask) {
+        return initialTask;
+      }
     }
   }
   return undefined;
@@ -82,35 +72,38 @@ function prepareMessage(message: Message): Message {
 /**
  * Selects the conversation that a recap summarizes.
  *
- * The result holds the last `recentMessages` (default 30) of the projected context, without `system`
- * messages, which carry Pi's system prompt and tools. A window that starts with an assistant message
- * gets a leading "(Earlier conversation omitted.)" user message. Tool results longer than 4000
- * characters keep their first and last 2000. Assistant usage is zeroed. `broaderContext` holds the
- * first user request of the branch after context edits (when enabled and outside the window), and
- * the latest active compaction or branch summary (when enabled).
+ * The result holds the last `recentMessages` (default 30) of the projected context, starting from
+ * the latest compaction when compacted and excluding `system` messages, which carry Pi's system
+ * prompt and tools. A window that starts with an assistant message gets a leading
+ * "(Earlier conversation omitted.)" user message. Tool results longer than 4000 characters keep
+ * their first and last 2000. Assistant usage is zeroed. `broaderContext` holds the first active
+ * user request in the projected context (when enabled and outside the window), and the active
+ * compaction or branch summaries (when enabled).
  *
  * @param entries The entries of `sessionManager.buildSessionProjection()`.
- * @param branch The entries of `sessionManager.getBranch()`.
  * @param options Optional window size and broader-context flags.
  */
 export function buildRecapContext(
   entries: ProjectedSessionEntry[],
-  branch: SessionEntry[],
   options: Partial<ContextConfig> = {},
 ): RecapContext {
   const recentWindow = options.recentMessages ?? RECENT_MESSAGE_WINDOW;
   const includeInitialTask = options.includeInitialTask ?? true;
   const includeSummary = options.includeSummary ?? true;
 
-  let summary: string | undefined;
+  const summaries: string[] = [];
   if (includeSummary) {
     for (const { sourceEntry, messages } of entries) {
       if ((sourceEntry.type === "compaction" || sourceEntry.type === "branch_summary") && messages.length > 0) {
-        summary = sourceEntry.summary.trim() || summary;
+        const text = sourceEntry.summary.trim();
+        if (text) {
+          summaries.push(text);
+        }
       }
     }
   }
-  const initialTask = includeInitialTask ? findInitialTask(branch) : undefined;
+  const summary = summaries.length > 0 ? summaries.join("\n\n") : undefined;
+  const initialTask = includeInitialTask ? findInitialTask(entries) : undefined;
 
   // Pi stores its system prompt and tools as system messages. The recap needs only the conversation.
   const messages = convertToLlm(
