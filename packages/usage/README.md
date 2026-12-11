@@ -53,9 +53,10 @@ Inside the panel:
 | Moonshot | `moonshot*` | balance | `api.moonshot.ai` / `api.moonshot.cn` `v1/users/me/balance` |
 | xAI API | `xai` | prepaid balance | `management-api.x.ai` |
 
-Most providers read credentials through Pi's model registry (`getApiKeyAndHeaders`), covering both API keys and OAuth bearer tokens. Four providers read credentials elsewhere:
+Most providers read credentials through Pi's model registry (`getApiKeyAndHeaders`), covering both API keys and OAuth bearer tokens. Five providers read credentials elsewhere:
 
 - `claude-code` reads Claude Code's stored login (macOS Keychain or `~/.claude/.credentials.json`). `anthropic` uses Pi's `/login` OAuth token.
+- `github-copilot` OAuth logins read the original GitHub token stored by Pi in `auth.json` (or `COPILOT_GITHUB_TOKEN` for token auth), rather than Pi's exchanged inference token.
 - Antigravity runs `agy --print /usage` (uses no tokens). Set `AGY_BIN` if `agy` is not on `PATH`.
 - Grok reads `grok login` tokens from `~/.grok/auth.json` (or `$GROK_HOME`).
 - xAI inference keys cannot read billing. Set `XAI_MANAGEMENT_API_KEY` and `XAI_TEAM_ID`.

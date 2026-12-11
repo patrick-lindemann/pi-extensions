@@ -28,12 +28,28 @@ export class OpenRouterProvider extends UsageProvider {
       return undefined;
     }
     const headers = { Authorization: `Bearer ${token}` };
-    // A regular key can be refused the credits endpoint, which must not hide the key limit.
-    const [key, credits] = await Promise.all([
+    // Either endpoint may fail independently (for example a regular key refused `/credits` or a
+    // transient 503 on `/key`), so whichever succeeds still reports its data.
+    const [keyResult, creditsResult] = await Promise.allSettled([
       fetchJson("https://openrouter.ai/api/v1/key", headers),
-      fetchJson("https://openrouter.ai/api/v1/credits", headers).catch(() => undefined),
+      fetchJson("https://openrouter.ai/api/v1/credits", headers),
     ]);
-    return _parseOpenRouterUsage(key, credits);
+    if (keyResult.status === "rejected" && creditsResult.status === "rejected") {
+      throw keyResult.reason;
+    }
+    const key = keyResult.status === "fulfilled" ? keyResult.value : undefined;
+    const credits = creditsResult.status === "fulfilled" ? creditsResult.value : undefined;
+    const snapshot = _parseOpenRouterUsage(key, credits);
+    if (snapshot) {
+      return snapshot;
+    }
+    if (keyResult.status === "rejected") {
+      throw keyResult.reason;
+    }
+    if (creditsResult.status === "rejected") {
+      throw creditsResult.reason;
+    }
+    return undefined;
   }
 }
 

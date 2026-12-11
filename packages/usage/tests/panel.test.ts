@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { filterGroups, formatPlan, type PanelEntry, renderEntry } from "../src/panel.ts";
+import { filterGroups, formatPlan, type PanelEntry, renderEntry, renderTabs } from "../src/panel.ts";
 import type { Snapshot } from "../src/usage.ts";
 
 const theme: Pick<Theme, "fg" | "bold" | "style"> = {
@@ -72,4 +72,17 @@ test("keeps the quota groups that match a name fragment and windows without a gr
   assert.deepEqual(groups(["gemini", "claude"]), ["Gemini Models", "Claude and GPT models", undefined]);
   assert.equal(filterGroups(snapshot, []), snapshot);
   assert.equal(filterGroups(snapshot, undefined), snapshot);
+});
+
+test("renderTabs labels duplicate provider names with their providerId", () => {
+  const entries: PanelEntry[] = [
+    { name: "Codex", providerId: "openai-codex" },
+    { name: "Codex", providerId: "openai-codex-2" },
+    { name: "Claude", providerId: "claude-code" },
+  ];
+  const bar = renderTabs(entries, 1, theme, 120);
+  assert.match(bar, /Codex \(openai-codex\)/);
+  assert.match(bar, /\[Codex \(openai-codex-2\)\]/);
+  assert.match(bar, / Claude /);
+  assert.doesNotMatch(bar, /Claude \(claude-code\)/);
 });

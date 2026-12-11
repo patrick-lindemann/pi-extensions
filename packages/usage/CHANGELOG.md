@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Stopped the Claude plan cache from keeping every refreshed OAuth token in memory. It now keeps one entry per provider ID and stores only a hash of the token.
+- Keyed usage caches, requests, and `/usage` tabs by exact Pi provider ID so distinct accounts in the same family (such as `openai-codex` and `openai-codex-2`) stay separate, and matched exact provider IDs before family names in `providerOrder` and `/usage <provider>`.
+- Read GitHub Copilot's original stored GitHub OAuth token from Pi's credential store instead of sending the exchanged inference token to GitHub's quota endpoint, and reported an error when no GitHub token is available.
+- Handled OpenRouter's `/key` and `/credits` responses independently so a failure on `/key` no longer hides a successful `/credits` balance.
+- Printed `/usage` directly to stdout in print mode (and warnings to stderr), kept RPC notifications separate, and declined `/usage` in JSON mode before fetching so JSONL output stays valid.
+- Sent the stored GitHub token only to a Copilot enterprise URL that is a plain host name.
+- Required Pi 1.0.0 or later as a peer dependency.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added
