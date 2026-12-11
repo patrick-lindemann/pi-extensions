@@ -4,9 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 import type { Context } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Container } from "@earendil-works/pi-tui";
-import { cleanTitle, defaultConfig, heuristicTitle, loadConfig, registerExtension } from "../src/extension.ts";
+import {
+  buildSessionProjection,
+  type ExtensionAPI,
+  type ExtensionContext,
+  type SessionEntry,
+} from "@earendil-works/pi-coding-agent";
+import {
+  buildNamingInput,
+  cleanTitle,
+  defaultConfig,
+  heuristicTitle,
+  loadConfig,
+  registerExtension,
+} from "../src/extension.ts";
 
 type Handler = (event: unknown, ctx: ExtensionContext) => void;
 type Command = { handler: (args: string, ctx: ExtensionContext) => Promise<void> };
@@ -15,6 +26,22 @@ type FakeModel = { provider: string; id: string };
 
 const sessionModel: FakeModel = { provider: "anthropic", id: "claude" };
 const usage = { input: 10, output: 3, cacheRead: 0, cacheWrite: 0 };
+
+function makeEntry(entry: Record<string, unknown>, id: string, parentId: string | null): SessionEntry {
+  return { id, parentId, timestamp: "2026-01-01T00:00:00.000Z", ...entry } as unknown as SessionEntry;
+}
+
+function makeChain(items: Record<string, unknown>[]): SessionEntry[] {
+  const entries: SessionEntry[] = [];
+  let parentId: string | null = null;
+  for (let index = 0; index < items.length; index++) {
+    const id = `e${index + 1}`;
+    const entry = makeEntry(items[index], id, parentId);
+    entries.push(entry);
+    parentId = id;
+  }
+  return entries;
+}
 
 function writeConfig(content: unknown) {
   const path = join(mkdtempSync(join(tmpdir(), "pi-session-name-")), "session-name.json");
@@ -28,9 +55,18 @@ function startExtension(
     replies = [],
     models = [sessionModel],
     name,
-    tuiMode,
     hasUI = true,
-  }: { replies?: Reply[]; models?: FakeModel[]; name?: string; tuiMode?: string; hasUI?: boolean } = {},
+    branch = makeChain([
+      { type: "message", message: { role: "assistant", content: [] } },
+      { type: "message", message: { role: "user", content: [{ type: "text", text: "Port the parser to Rust" }] } },
+    ]),
+  }: {
+    replies?: Reply[];
+    models?: FakeModel[];
+    name?: string;
+    hasUI?: boolean;
+    branch?: SessionEntry[];
+  } = {},
 ) {
   const handlers = new Map<string, Handler>();
   const commands = new Map<string, Command>();
@@ -38,9 +74,11 @@ function startExtension(
   const notify = mock.fn();
   const setStatus = mock.fn();
   const appendUsage = mock.fn();
-  const widgets = new Map<string, unknown>();
-  const document = new Container();
-  const tui = { mode: tuiMode, children: [document] };
+  const appendEntry = mock.fn((customType: string, data: unknown) => {
+    const parentId = branch.at(-1)?.id ?? null;
+    branch.push(makeEntry({ type: "custom", customType, data }, `c${branch.length + 1}`, parentId));
+  });
+  const widgets = new Map<string, { content: unknown; options: unknown }>();
   const requests: { model: FakeModel; context: Context; signal: AbortSignal }[] = [];
   const pi = {
     on: (event: string, handler: Handler) => handlers.set(event, handler),
@@ -49,6 +87,7 @@ function startExtension(
     setSessionName: (value: string) => {
       state.name = value;
     },
+    appendEntry,
     appendUsage,
   } as unknown as ExtensionAPI;
   registerExtension(pi, writeConfig(config));
@@ -59,23 +98,18 @@ function startExtension(
       notify,
       setStatus,
       theme: { fg: (_color: string, text: string) => text, bold: (text: string) => text },
-      setWidget: (key: string, content: unknown) => {
-        const previous = widgets.get(key) as { dispose?: () => void } | undefined;
-        previous?.dispose?.();
-        widgets.delete(key);
-        if (typeof content === "function") {
-          widgets.set(key, content(tui, {}));
-        } else if (content !== undefined) {
-          widgets.set(key, content);
+      setWidget: (key: string, content: unknown, options?: unknown) => {
+        if (content === undefined) {
+          widgets.delete(key);
+        } else {
+          widgets.set(key, { content, options });
         }
       },
     },
     sessionManager: {
       getSessionId: () => state.sessionId,
-      getBranch: () => [
-        { type: "message", message: { role: "assistant", content: [] } },
-        { type: "message", message: { role: "user", content: [{ type: "text", text: "Port the parser to Rust" }] } },
-      ],
+      getBranch: () => branch,
+      buildSessionProjection: () => buildSessionProjection(branch, branch.at(-1)?.id ?? null),
     },
     modelRegistry: {
       find: (provider: string, id: string) => models.find((model) => model.provider === provider && model.id === id),
@@ -108,7 +142,20 @@ function startExtension(
   handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
   const prompt = (text: string) =>
     handlers.get("before_agent_start")?.({ type: "before_agent_start", messageType: "user", prompt: text }, ctx);
-  return { handlers, commands, ctx, state, notify, setStatus, appendUsage, widgets, document, requests, prompt };
+  return {
+    handlers,
+    commands,
+    ctx,
+    state,
+    notify,
+    setStatus,
+    appendEntry,
+    appendUsage,
+    widgets,
+    requests,
+    prompt,
+    branch,
+  };
 }
 
 function flush() {
@@ -202,12 +249,10 @@ test("names the session once from the first prompt with the configured model", a
 
   assert.equal(requests.length, 1);
   assert.equal(requests[0].model, fast);
-  assert.match(requests[0].context.systemPrompt ?? "", /at most 4 words/);
+  assert.equal(requests[0].context.systemPrompt, "");
   assert.equal(requests[0].context.tools, undefined);
-  assert.deepEqual(
-    requests[0].context.messages.map((message) => message.content),
-    ["Port the parser to Rust"],
-  );
+  assert.match(String(requests[0].context.messages[0].content), /^Conversation:\nPort the parser to Rust\n\n/);
+  assert.match(String(requests[0].context.messages[0].content), /at most 4 words/);
   assert.equal(state.name, "Parser port to Rust");
   assert.deepEqual(notify.mock.calls[0].arguments, ["Session named: Parser port to Rust", "info"]);
   assert.deepEqual(appendUsage.mock.calls[0].arguments[0], {
@@ -245,7 +290,7 @@ test("falls back to the session model and warns once per session", async () => {
   assert.match(warnings[0].arguments[0], /model "alias\/missing" is not available/);
 });
 
-test("retries a failed request once with the session model", async () => {
+test("retries a failed or length-truncated request once with the session model", async () => {
   const fast = { provider: "alias", id: "fast" };
   const { prompt, requests, state } = startExtension(
     { model: "alias/fast" },
@@ -258,6 +303,15 @@ test("retries a failed request once with the session model", async () => {
     [fast, sessionModel],
   );
   assert.equal(state.name, "Retried title");
+
+  const cut = startExtension(
+    { model: "alias/fast" },
+    { replies: [{ text: "Half cut", stopReason: "length" }, { text: "Full title" }], models: [sessionModel, fast] },
+  );
+  cut.prompt("Port the parser");
+  await flush();
+  assert.equal(cut.state.name, "Full title");
+  assert.match(String(cut.notify.mock.calls[0].arguments[0]), /output token limit/);
 });
 
 test("uses the heuristic title when every request fails", async () => {
@@ -307,47 +361,48 @@ test("drops the title when the session shuts down or changes", async () => {
   }
 });
 
-test("/auto-name names the session again from the first user message", async () => {
+test("/auto-name names the session from branch context and accepts optional instructions", async () => {
   const { commands, ctx, state, requests } = startExtension(
     {},
-    { name: "Old", replies: [{ text: "Rust parser port" }] },
+    { name: "Old", replies: [{ text: "Rust parser port" }, { text: "Rust parser" }] },
   );
   assert.equal(commands.has("session-name"), false);
   await commands.get("auto-name")?.handler("", ctx);
-  assert.equal(requests[0].context.messages[0].content, "Port the parser to Rust");
+  assert.match(String(requests[0].context.messages[0].content), /^Conversation:\nPort the parser to Rust\n\n/);
+  assert.match(String(requests[0].context.messages[0].content), /at most 6 words/);
   assert.equal(state.name, "Rust parser port");
+
+  await commands.get("auto-name")?.handler("max 2 words", ctx);
+  assert.doesNotMatch(String(requests[1].context.messages[0].content), /at most 6 words/);
+  assert.match(String(requests[1].context.messages[0].content), /Follow this user instruction strictly: max 2 words\./);
+  assert.equal(state.name, "Rust parser");
 });
 
-test("/auto-name shows in-view progress while running without footer status and clears it on finish", async () => {
-  const regularGate = Promise.withResolvers<void>();
-  const regular = startExtension({}, { replies: [{ text: "Rust parser port", wait: regularGate.promise }] });
-  const regularRun = regular.commands.get("auto-name")?.handler("", regular.ctx);
-  assert.deepEqual(regular.widgets.get("session-name"), ["auto-name", "Naming session…", ""]);
-  assert.equal(regular.setStatus.mock.callCount(), 0);
-  regularGate.resolve();
-  await regularRun;
-  assert.equal(regular.widgets.has("session-name"), false);
-  assert.equal(regular.state.name, "Rust parser port");
-  assert.equal(regular.setStatus.mock.callCount(), 0);
-
-  const fullscreenGate = Promise.withResolvers<void>();
-  const fullscreen = startExtension(
+test("/auto-name keeps dollar patterns in instructions and keeps the name when no model answers", async () => {
+  const { commands, ctx, state, requests, notify } = startExtension(
     {},
-    { tuiMode: "fullscreen", replies: [{ text: "Rust parser port", wait: fullscreenGate.promise }] },
+    { name: "Good name", replies: [{ error: new Error("offline") }, { error: new Error("offline") }] },
   );
-  const fullscreenRun = fullscreen.commands.get("auto-name")?.handler("", fullscreen.ctx);
-  assert.equal(fullscreen.document.children.length, 1);
-  assert.deepEqual(
-    fullscreen.document.render(40).map((line) => line.trim()),
-    ["", "auto-name", "Naming session…"],
-  );
-  assert.equal(fullscreen.setStatus.mock.callCount(), 0);
-  fullscreenGate.resolve();
-  await fullscreenRun;
-  assert.equal(fullscreen.document.children.length, 0);
-  assert.equal(fullscreen.widgets.has("session-name"), false);
-  assert.equal(fullscreen.state.name, "Rust parser port");
-  assert.equal(fullscreen.setStatus.mock.callCount(), 0);
+  await commands.get("auto-name")?.handler("use $& and $$", ctx);
+  assert.match(String(requests[0].context.messages[0].content), /strictly: use \$& and \$\$\./);
+  assert.equal(state.name, "Good name");
+  assert.match(String(notify.mock.calls.at(-1)?.arguments[0]), /no model returned a title, so the name is unchanged/);
+});
+
+test("/auto-name shows a widget while running without footer status and clears it on finish", async () => {
+  const gate = Promise.withResolvers<void>();
+  const run = startExtension({}, { replies: [{ text: "Rust parser port", wait: gate.promise }] });
+  const commandRun = run.commands.get("auto-name")?.handler("", run.ctx);
+  assert.deepEqual(run.widgets.get("session-name"), {
+    content: ["Naming session…", ""],
+    options: { placement: "aboveEditor" },
+  });
+  assert.equal(run.setStatus.mock.callCount(), 0);
+  gate.resolve();
+  await commandRun;
+  assert.equal(run.widgets.has("session-name"), false);
+  assert.equal(run.state.name, "Rust parser port");
+  assert.equal(run.setStatus.mock.callCount(), 0);
 });
 
 test("/auto-name clears progress on error, empty result, and replaced-session abort", async () => {
@@ -362,7 +417,7 @@ test("/auto-name clears progress on error, empty result, and replaced-session ab
   const abortGate = Promise.withResolvers<void>();
   const aborted = startExtension({}, { replies: [{ text: "Ignored", wait: abortGate.promise }] });
   const abortedRun = aborted.commands.get("auto-name")?.handler("", aborted.ctx);
-  assert.deepEqual(aborted.widgets.get("session-name"), ["auto-name", "Naming session…", ""]);
+  assert.deepEqual(aborted.widgets.get("session-name")?.content, ["Naming session…", ""]);
   aborted.ctx.ui.setWidget = () => {
     throw new Error("session replaced");
   };
@@ -377,6 +432,7 @@ test("automatic initial and renameAfterTurns naming never show the progress widg
   const auto = startExtension(
     { renameAfterTurns: 2 },
     {
+      branch: [],
       replies: [
         { text: "Initial title", wait: initialGate.promise },
         { text: "Better title", wait: renameGate.promise },
@@ -408,15 +464,130 @@ test("respects custom prompt, maxInputChars and fallbackToHeuristic false", asyn
   );
   prompt("Port the parser to Rust");
   await flush();
-  assert.equal(requests[0].context.systemPrompt, "Use at most 3 words");
-  assert.equal(requests[0].context.messages[0].content, "Port the");
+  assert.equal(requests[0].context.systemPrompt, "");
+  assert.equal(requests[0].context.messages[0].content, "Conversation:\nPort the\n\nUse at most 3 words");
   assert.equal(state.name, undefined);
+});
+
+test("buildNamingInput uses Pi's session projection for compaction, retained pre-compaction messages, and context edits", () => {
+  // Compaction with a retained prompt BEFORE the compaction record and a prompt after it.
+  const compactedChain = makeChain([
+    { type: "message", message: { role: "user", content: "Old pre-compaction message", timestamp: 1 } },
+    { type: "message", message: { role: "user", content: "Retained before compaction", timestamp: 2 } },
+    {
+      type: "compaction",
+      summary: "Migrated auth to OAuth2.",
+      firstKeptEntryId: "e2",
+      tokensBefore: 1000,
+    },
+    { type: "message", message: { role: "user", content: "Fix refresh token", timestamp: 3 } },
+  ]);
+  const compacted = buildNamingInput(
+    buildSessionProjection(compactedChain, compactedChain.at(-1)?.id ?? null).entries,
+    250,
+  );
+  assert.ok(compacted);
+  assert.doesNotMatch(compacted.text, /Old pre-compaction/);
+  assert.match(compacted.text, /Summary:\nMigrated auth to OAuth2\./);
+  assert.match(compacted.text, /Retained before compaction/);
+  assert.match(compacted.text, /Fix refresh token/);
+  assert.equal(compacted.fallbackText, "Retained before compaction");
+
+  // Context edits: deleted prompt is omitted and replaced prompt uses replacement text.
+  const editedChain = makeChain([
+    { type: "message", message: { role: "user", content: "Secret removed prompt", timestamp: 1 } },
+    { type: "message", message: { role: "user", content: "Original wording", timestamp: 2 } },
+    { type: "context_edit", targetId: "e1", replacement: null },
+    { type: "context_edit", targetId: "e2", replacement: { content: "Replaced wording" } },
+  ]);
+  const edited = buildNamingInput(buildSessionProjection(editedChain, editedChain.at(-1)?.id ?? null).entries, 200);
+  assert.ok(edited);
+  assert.doesNotMatch(edited.text, /Secret removed/);
+  assert.doesNotMatch(edited.text, /Original wording/);
+  assert.equal(edited.text, "Replaced wording");
+  assert.equal(edited.fallbackText, "Replaced wording");
+
+  // Compaction with no retained user messages falls back to the compaction summary.
+  const summaryOnlyChain = makeChain([
+    { type: "message", message: { role: "user", content: "Old", timestamp: 1 } },
+    { type: "compaction", summary: "Built release script.", firstKeptEntryId: "missing", tokensBefore: 100 },
+  ]);
+  const summaryOnly = buildNamingInput(
+    buildSessionProjection(summaryOnlyChain, summaryOnlyChain.at(-1)?.id ?? null).entries,
+    200,
+  );
+  assert.equal(summaryOnly?.fallbackText, "Built release script.");
+
+  // Headings of Pi's summary format do not become the fallback title.
+  const structuredChain = makeChain([
+    { type: "message", message: { role: "user", content: "Old", timestamp: 1 } },
+    {
+      type: "compaction",
+      summary: "## Goal\nFix the release build\n\n## Progress\n- [x] Done",
+      firstKeptEntryId: "missing",
+      tokensBefore: 100,
+    },
+  ]);
+  const structured = buildNamingInput(
+    buildSessionProjection(structuredChain, structuredChain.at(-1)?.id ?? null).entries,
+    200,
+  );
+  assert.equal(heuristicTitle(structured?.fallbackText ?? "", 60), "Fix the release build");
+
+  const longChain = makeChain([
+    { type: "message", message: { role: "user", content: "Initial task", timestamp: 1 } },
+    { type: "message", message: { role: "user", content: "middle ".repeat(30), timestamp: 2 } },
+    { type: "message", message: { role: "user", content: "Final bugfix", timestamp: 3 } },
+  ]);
+  const long = buildNamingInput(buildSessionProjection(longChain, longChain.at(-1)?.id ?? null).entries, 60);
+  assert.ok(long);
+  assert.match(long.text, /Initial task/);
+  assert.match(long.text, /Final bugfix/);
+  assert.ok(long.text.length <= 60);
+});
+
+test("renameAfterTurns fires on the first resumed prompt that hits the threshold and preserves name origin", async () => {
+  // Resumed session with 1 prior user turn and a generated initial title stored on the branch.
+  const generatedBranch = makeChain([
+    { type: "message", message: { role: "user", content: "Start auth refactor", timestamp: 1 } },
+    { type: "custom", customType: "session-name", data: { name: "Initial title", mode: "initial" } },
+  ]);
+  const resumed = startExtension(
+    { renameAfterTurns: 2 },
+    { branch: generatedBranch, name: "Initial title", replies: [{ text: "Refined auth refactor" }] },
+  );
+  resumed.prompt("Add OAuth refresh tests");
+  await flush();
+  assert.equal(resumed.requests.length, 1);
+  assert.equal(resumed.state.name, "Refined auth refactor");
+  assert.match(String(resumed.requests[0].context.messages[0].content), /Start auth refactor/);
+  assert.match(String(resumed.requests[0].context.messages[0].content), /Add OAuth refresh tests/);
+
+  // A third turn does not rename again (nor after another resume).
+  resumed.handlers.get("session_start")?.({ type: "session_start", reason: "resume" }, resumed.ctx);
+  resumed.prompt("Third turn");
+  await flush();
+  assert.equal(resumed.requests.length, 1);
+
+  // Resumed session where the user manually changed the name with /name is NOT overwritten.
+  const manualBranch = makeChain([
+    { type: "message", message: { role: "user", content: "Start auth refactor", timestamp: 1 } },
+    { type: "custom", customType: "session-name", data: { name: "Initial title", mode: "initial" } },
+  ]);
+  const manualResumed = startExtension(
+    { renameAfterTurns: 2 },
+    { branch: manualBranch, name: "My manual title", replies: [{ text: "Should not overwrite" }] },
+  );
+  manualResumed.prompt("Add OAuth refresh tests");
+  await flush();
+  assert.equal(manualResumed.requests.length, 0);
+  assert.equal(manualResumed.state.name, "My manual title");
 });
 
 test("renameAfterTurns renames once unless the user set a custom name", async () => {
   const auto = startExtension(
     { renameAfterTurns: 2 },
-    { replies: [{ text: "Initial title" }, { text: "Better title" }] },
+    { branch: [], replies: [{ text: "Initial title" }, { text: "Better title" }] },
   );
   auto.prompt("hi");
   await flush();
@@ -426,7 +597,10 @@ test("renameAfterTurns renames once unless the user set a custom name", async ()
   assert.equal(auto.requests.length, 2);
   assert.equal(auto.state.name, "Better title");
 
-  const manual = startExtension({ renameAfterTurns: 2 }, { replies: [{ text: "Initial title" }, { text: "Ignored" }] });
+  const manual = startExtension(
+    { renameAfterTurns: 2 },
+    { branch: [], replies: [{ text: "Initial title" }, { text: "Ignored" }] },
+  );
   manual.prompt("hi");
   await flush();
   manual.state.name = "Manual name";
@@ -434,4 +608,60 @@ test("renameAfterTurns renames once unless the user set a custom name", async ()
   await flush();
   assert.equal(manual.requests.length, 1);
   assert.equal(manual.state.name, "Manual name");
+});
+
+test("renameAfterTurns renames a resumed branch that is already past the threshold", async () => {
+  const branch = makeChain([
+    { type: "message", message: { role: "user", content: "Start auth refactor", timestamp: 1 } },
+    { type: "custom", customType: "session-name", data: { name: "Initial title", mode: "initial" } },
+    { type: "message", message: { role: "user", content: "Second", timestamp: 2 } },
+    { type: "message", message: { role: "user", content: "Third", timestamp: 3 } },
+  ]);
+  const run = startExtension(
+    { renameAfterTurns: 2 },
+    { branch, name: "Initial title", replies: [{ text: "Auth refactor" }] },
+  );
+  run.prompt("Fourth");
+  await flush();
+  assert.equal(run.requests.length, 1);
+  assert.equal(run.state.name, "Auth refactor");
+});
+
+test("heuristicTitle strips control characters", () => {
+  assert.equal(heuristicTitle("\x1b[31mFix\x07 parser\x1b[0m", 60), "[31mFix parser[0m");
+  assert.equal(heuristicTitle("\x1b\x00\x07", 60), undefined);
+});
+
+test("renameAfterTurns does not overwrite a manual /auto-name title live or after resume", async () => {
+  const live = startExtension(
+    { renameAfterTurns: 2 },
+    { branch: [], replies: [{ text: "Initial title" }, { text: "Título manual" }, { text: "Should not run" }] },
+  );
+  live.prompt("Start parser refactor");
+  await flush();
+  assert.equal(live.state.name, "Initial title");
+
+  live.branch.push(
+    makeEntry({ type: "message", message: { role: "user", content: "Start parser refactor" } }, "u1", null),
+  );
+  await live.commands.get("auto-name")?.handler("in Spanish", live.ctx);
+  assert.equal(live.state.name, "Título manual");
+
+  live.prompt("Second turn hits threshold");
+  await flush();
+  assert.equal(live.requests.length, 2);
+  assert.equal(live.state.name, "Título manual");
+
+  const resumedBranch = makeChain([
+    { type: "message", message: { role: "user", content: "Start parser refactor", timestamp: 1 } },
+    { type: "custom", customType: "session-name", data: { name: "Título manual", mode: "manual" } },
+  ]);
+  const resumed = startExtension(
+    { renameAfterTurns: 2 },
+    { branch: resumedBranch, name: "Título manual", replies: [{ text: "Should not run" }] },
+  );
+  resumed.prompt("Second turn after resume");
+  await flush();
+  assert.equal(resumed.requests.length, 0);
+  assert.equal(resumed.state.name, "Título manual");
 });

@@ -20,7 +20,7 @@ Name [Pi](https://pi.dev) sessions automatically from your first prompt. `pi-ses
 
 Send a prompt in any unnamed session. `pi-session-name` requests a title in the background, cleans up Markdown and quotes, and sets the session name.
 
-Run `/auto-name` to generate a new name from the first user message of the current branch and replace the current name. To set a custom name yourself, use Pi's built-in `/name`.
+Run `/auto-name` to generate a new name from the active context (starting from the latest compaction when compacted, with context edits applied) and replace the current name. Pass optional instructions to guide that run, for example `/auto-name max 3 words`. To set a custom name yourself, use Pi's built-in `/name`.
 
 ## Install
 
@@ -54,21 +54,20 @@ Create `~/.pi/agent/session-name.json` (or `$PI_CODING_AGENT_DIR/session-name.js
 | Key | Default | Description |
 | --- | --- | --- |
 | `model` | `null` | Model that writes the title as `provider/id` (for example `alias/fast`). `null` uses the active session model. |
-| `maxWords` | `6` | Maximum words requested in the system prompt via `{maxWords}`. |
+| `maxWords` | `6` | Maximum words requested in the title instruction via `{maxWords}`. |
 | `maxLength` | `60` | Maximum characters in the final title. Longer titles end with `…`. |
 | `maxInputChars` | `1000` | Maximum characters of prompt text sent to the model. |
 | `notify` | `true` | Show `Session named: …` when the session gets its name. |
-| `fallbackToHeuristic` | `true` | Use the first non-empty line of the prompt when no model returns a title. |
-| `renameAfterTurns` | `0` | Rename once on this user turn using all user prompts in the branch, unless you changed the name with `/name`. `0` disables it. |
-| `prompt` | `null` | Custom system prompt template (supports `{maxWords}`). `null` uses the built-in prompt. |
+| `fallbackToHeuristic` | `true` | Use the first non-empty line of the prompt when no model returns a title. `/auto-name` keeps an existing name instead. |
+| `renameAfterTurns` | `0` | Rename once when the branch reaches this many user turns (or on the next prompt of a resumed branch that is already past it), unless you changed the name with `/name`. `0` disables it. |
+| `prompt` | `null` | Custom title instruction (supports `{maxWords}`), sent after the conversation snippet. `null` uses the built-in instruction. |
 
 If the configured `model` is missing or its request fails, `pi-session-name` warns once per session and falls back to the active session model.
 
 ## Limits
 
-- The model receives only user prompt text, cut to `maxInputChars`. It does not see Pi's system prompt, assistant replies, tool calls, or images.
-- `/auto-name` always reads the first user message of the current branch.
-- Title replies are capped at 64 output tokens, and only the first non-empty line is used.
+- The model receives only active user prompt text from Pi's session projection (starting from the latest compaction when compacted, with context edits applied), bounded to `maxInputChars`. It does not see Pi's system prompt, assistant replies, tool calls, or images.
+- Title replies use `cacheRetention: "none"` and are capped at 1,024 output tokens; only the first non-empty line is used.
 
 ## Develop
 

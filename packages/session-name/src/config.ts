@@ -24,7 +24,7 @@ export type Config = {
   notify: boolean;
   fallbackToHeuristic: boolean;
   renameAfterTurns: number;
-  /** Custom system prompt template (supports `{maxWords}`), or `null` for the built-in prompt. */
+  /** Custom title instruction sent after the conversation (supports `{maxWords}`), or `null` for the built-in one. */
   prompt: string | null;
 };
 
