@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseAntigravityUsage } from "../src/providers/antigravity.ts";
-import { parseClaudePlan } from "../src/providers/claude.ts";
+import { AnthropicProvider, parseClaudePlan } from "../src/providers/claude.ts";
 import { parseGrokUsage } from "../src/providers/grok.ts";
 import { type ProviderContext, type ResolvedProvider, resolveProvider } from "../src/providers/index.ts";
 import { parseXaiBalance } from "../src/providers/xai.ts";
@@ -205,4 +205,18 @@ test("reads balances from DeepSeek and the negated xAI ledger", async (t) => {
   assert.deepEqual(readSnapshot(parseXaiBalance({ total: { val: "-1000" } })).balances, [
     { label: "Prepaid credits", amount: 10, currency: "USD" },
   ]);
+});
+
+test("keeps one Claude plan entry per provider ID and holds no token as a key", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ organization: { organization_type: "claude_pro" } }));
+  const provider = new AnthropicProvider();
+  const plans = (provider as unknown as { plans: Map<string, unknown> }).plans;
+  for (const token of ["first-token", "second-token"]) {
+    const ctx = {
+      model: { provider: "anthropic" },
+      modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true, apiKey: token }) },
+    } as unknown as ProviderContext;
+    await provider.fetchUsage(ctx, ["https://quota.example/usage"]);
+  }
+  assert.deepEqual([...plans.keys()], ["anthropic"]);
 });

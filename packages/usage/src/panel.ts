@@ -111,10 +111,15 @@ export function createPanel(
  * @returns One line, clipped to `width`.
  */
 export function renderTabs(entries: readonly PanelEntry[], active: number, theme: PanelTheme, width: number): string {
+  const counts = new Map<string, number>();
+  for (const entry of entries) {
+    counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1);
+  }
   const pieces = entries.map((entry, index) => {
-    const text = ` ${entry.name} `;
+    const label = (counts.get(entry.name) ?? 0) > 1 ? `${entry.name} (${entry.providerId})` : entry.name;
+    const text = ` ${label} `;
     if (index === active) {
-      return theme.bg ? theme.bg("selectedBg", theme.fg("text", text)) : `[${entry.name}]`;
+      return theme.bg ? theme.bg("selectedBg", theme.fg("text", text)) : `[${label}]`;
     }
     return theme.fg(entry.snapshot ? "muted" : "dim", text);
   });

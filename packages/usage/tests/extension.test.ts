@@ -66,7 +66,7 @@ test("omits the status entry with display.status false, but keeps /usage and not
   ]);
   await _usageCommand(commands).handler("", {
     ...ctx,
-    mode: "print",
+    mode: "rpc",
     modelRegistry: { ...ctx.modelRegistry, getAvailable: () => [ctx.model] },
   });
   assert.match(notes.at(-1) ?? "", /42% used/u);
@@ -123,7 +123,7 @@ test("orders the /usage providers without the active one first when it is not pi
     notes.length = 0;
     await _usageCommand(commands).handler("", {
       ...ctx,
-      mode: "print",
+      mode: "rpc",
       modelRegistry: { ...ctx.modelRegistry, getAvailable: () => models },
     });
     const text = notes.at(-1) ?? "";
@@ -237,12 +237,116 @@ test("shows the first line of a multi-line error in the panel", async (t) => {
   assert.ok(command);
   await command.handler("", {
     ...ctx,
-    mode: "print",
+    mode: "rpc",
     modelRegistry: { ...ctx.modelRegistry, getAvailable: () => [ctx.model] },
     ui: { ...ctx.ui, notify: (text: string) => notes.push(text) },
   });
   assert.match(notes[0] ?? "", /Command failed: agy$/mu);
   assert.doesNotMatch(notes[0] ?? "", /stderr line/u);
+});
+
+test("writes /usage output to stdout in print mode and declines in json mode before fetching", async (t) => {
+  let fetches = 0;
+  const { commands, ctx } = await _start(t, {}, () => {
+    fetches++;
+    return Promise.resolve(_usage(42));
+  });
+  await _settle();
+  const before = fetches;
+
+  const stdoutChunks: string[] = [];
+  const stderrChunks: string[] = [];
+  const originalStdout = process.stdout.write.bind(process.stdout);
+  const originalStderr = process.stderr.write.bind(process.stderr);
+  t.mock.method(process.stdout, "write", (chunk: string | Uint8Array, ...rest: never[]) => {
+    if (typeof chunk === "string" && (chunk.includes("Codex") || chunk.includes("42% used"))) {
+      stdoutChunks.push(chunk);
+      return true;
+    }
+    return originalStdout(chunk, ...rest);
+  });
+  t.mock.method(process.stderr, "write", (chunk: string | Uint8Array, ...rest: never[]) => {
+    if (typeof chunk === "string" && (chunk.includes("pi-usage:") || chunk.includes("No provider"))) {
+      stderrChunks.push(chunk);
+      return true;
+    }
+    return originalStderr(chunk, ...rest);
+  });
+
+  // In print mode, Pi binds ctx.ui.notify to a no-op; output must still reach stdout.
+  await _usageCommand(commands).handler("", {
+    ...ctx,
+    mode: "print",
+    hasUI: false,
+    ui: { ...ctx.ui, notify: () => {} },
+    modelRegistry: { ...ctx.modelRegistry, getAvailable: () => [ctx.model] },
+  });
+  assert.equal(fetches, before + 1);
+  assert.match(stdoutChunks.join(""), /42% used/u);
+
+  // Unknown provider in print mode writes warning to stderr without fetching.
+  await _usageCommand(commands).handler("nonexistent", {
+    ...ctx,
+    mode: "print",
+    hasUI: false,
+    ui: { ...ctx.ui, notify: () => {} },
+    modelRegistry: { ...ctx.modelRegistry, getAvailable: () => [ctx.model] },
+  });
+  assert.equal(fetches, before + 1);
+  assert.match(stderrChunks.join(""), /No provider with usage data matches "nonexistent"/u);
+
+  // JSON mode declines before fetching and never writes plain text to stdout.
+  stdoutChunks.length = 0;
+  stderrChunks.length = 0;
+  await _usageCommand(commands).handler("", {
+    ...ctx,
+    mode: "json",
+    hasUI: false,
+    ui: { ...ctx.ui, notify: () => {} },
+    modelRegistry: { ...ctx.modelRegistry, getAvailable: () => [ctx.model] },
+  });
+  assert.equal(fetches, before + 1);
+  assert.equal(stdoutChunks.length, 0);
+  assert.match(stderrChunks.join(""), /not supported in JSON mode/u);
+});
+
+test("keeps distinct accounts of one provider family separate and matches exact provider IDs first", async (t) => {
+  const { handlers, commands, statuses, notes, ctx } = await _start(t, {}, () => Promise.resolve(_usage(20)));
+  await _settle();
+  const fetchMock = _readMock(globalThis.fetch);
+  fetchMock.mock.mockImplementation(async (_url: unknown, init?: unknown) => {
+    const auth = ((init as RequestInit | undefined)?.headers as Record<string, string> | undefined)?.Authorization;
+    return Response.json(_usage(auth === "Bearer token-2" ? 80 : 20));
+  });
+  const model1 = { id: "gpt-6", provider: "openai-codex" };
+  const model2 = { id: "gpt-6", provider: "openai-codex-2" };
+  const multiRegistry = {
+    getAvailable: () => [model1, model2],
+    getApiKeyAndHeaders: async (model: { provider: string }) => ({
+      ok: true,
+      apiKey: model.provider === "openai-codex-2" ? "token-2" : "token-1",
+    }),
+  };
+  const ctx2 = { ...ctx, model: model2, modelRegistry: multiRegistry };
+  await _readHandler(handlers, "model_select")({}, ctx2);
+  await _settle();
+  assert.equal(statuses.get("pi-usage.quota"), "80%/5h");
+
+  // Switching back to account 1 shows account 1's own cached quota immediately.
+  const ctx1 = { ...ctx, model: model1, modelRegistry: multiRegistry };
+  await _readHandler(handlers, "model_select")({}, ctx1);
+  assert.equal(statuses.get("pi-usage.quota"), "20%/5h");
+
+  // Both accounts appear in /usage, and `/usage openai-codex` selects exact openai-codex even when openai-codex-2 is active/first.
+  notes.length = 0;
+  await _usageCommand(commands).handler("", { ...ctx2, mode: "rpc" });
+  assert.match(notes.at(-1) ?? "", /\(openai-codex-2\)/u);
+  assert.match(notes.at(-1) ?? "", /\(openai-codex\)/u);
+
+  notes.length = 0;
+  await _usageCommand(commands).handler("openai-codex", { ...ctx2, mode: "rpc" });
+  assert.match(notes.at(-1) ?? "", /\(openai-codex\)/u);
+  assert.doesNotMatch(notes.at(-1) ?? "", /\(openai-codex-2\)/u);
 });
 
 test("keeps the active provider first and orders the other tabs by providerOrder", async () => {
@@ -274,6 +378,13 @@ test("keeps the active provider first and orders the other tabs by providerOrder
     "zai",
     "antigravity",
     "kimi-coding",
+  ]);
+  // Exact provider IDs take precedence over family IDs in providerOrder.
+  const accounts = [target("openai-codex-2", "openai-codex"), target("claude-code"), target("openai-codex")];
+  assert.deepEqual(names(orderTargets(accounts, ["openai-codex", "claude-code", "openai-codex-2"], false)), [
+    "openai-codex",
+    "claude-code",
+    "openai-codex-2",
   ]);
 });
 

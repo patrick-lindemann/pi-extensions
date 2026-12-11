@@ -46,28 +46,40 @@ export class AnthropicProvider extends HttpUsageProvider {
 
   // The endpoint answers 429 unless the request identifies as Claude Code.
   protected readonly headers = { "anthropic-beta": "oauth-2025-04-20", "User-Agent": "claude-code/2.1.0" };
-  /** The plan per token. The profile endpoint is rate-limited, and the plan of a login does not change. */
-  private readonly plans = new Map<string, Promise<string | undefined>>();
+  /**
+   * The plan per Pi provider ID, with a hash of the credential it was read for. The profile endpoint is rate-limited,
+   * and the plan of a login does not change. A new token replaces the entry, so the map holds no token and does not grow.
+   */
+  private readonly plans = new Map<string, { hash: string; plan: Promise<string | undefined> }>();
 
   protected async authorize(ctx: ProviderContext): Promise<Authorization | undefined> {
     const auth = await super.authorize(ctx);
     if (!auth) {
       return undefined;
     }
-    const key = auth.headers.Authorization as string;
-    let plan = this.plans.get(key);
-    if (!plan) {
-      plan = fetchJson("https://api.anthropic.com/api/oauth/profile", { ...this.headers, ...auth.headers }).then(
-        (profile) => parseClaudePlan(readRecord(readRecord(profile)?.organization)),
-        () => {
-          // A failed request is tried again on the next refresh.
-          this.plans.delete(key);
-          return undefined;
-        },
-      );
-      this.plans.set(key, plan);
+    const id = ctx.model?.provider ?? this.id;
+    const hash = createHash("sha256")
+      .update(auth.headers.Authorization as string)
+      .digest("hex");
+    let entry = this.plans.get(id);
+    if (entry?.hash !== hash) {
+      const created: { hash: string; plan: Promise<string | undefined> } = {
+        hash,
+        plan: fetchJson("https://api.anthropic.com/api/oauth/profile", { ...this.headers, ...auth.headers }).then(
+          (profile) => parseClaudePlan(readRecord(readRecord(profile)?.organization)),
+          () => {
+            // A failed request is tried again on the next refresh.
+            if (this.plans.get(id) === created) {
+              this.plans.delete(id);
+            }
+            return undefined;
+          },
+        ),
+      };
+      this.plans.set(id, created);
+      entry = created;
     }
-    return { ...auth, plan: await plan };
+    return { ...auth, plan: await entry.plan };
   }
 
   protected parse(payload: unknown) {

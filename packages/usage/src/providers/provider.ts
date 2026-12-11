@@ -44,6 +44,8 @@ export interface Authorization {
   headers: Record<string, string>;
   /** The subscription name, for providers whose usage response does not contain it. */
   plan?: string;
+  /** Provider-resolved URLs used when the caller does not pass explicit override endpoints. */
+  endpoints?: readonly string[];
 }
 
 /** A provider that reads one JSON document with the model's credentials, trying fallback URLs in order. */
@@ -72,13 +74,14 @@ export abstract class HttpUsageProvider extends UsageProvider {
     return token ? { headers: { Authorization: `Bearer ${token}` } } : undefined;
   }
 
-  async fetchUsage(ctx: ProviderContext, endpoints = this.endpoints): Promise<Snapshot | undefined> {
+  async fetchUsage(ctx: ProviderContext, endpoints?: readonly string[]): Promise<Snapshot | undefined> {
     const auth = await this.authorize(ctx);
     if (!auth) {
       return undefined;
     }
+    const urls = endpoints ?? auth.endpoints ?? this.endpoints;
     const headers = { ...this.headers, ...auth.headers };
-    for (const [index, url] of endpoints.entries()) {
+    for (const [index, url] of urls.entries()) {
       try {
         const snapshot = this.parse(await fetchJson(url, headers), url);
         if (snapshot) {
@@ -86,7 +89,7 @@ export abstract class HttpUsageProvider extends UsageProvider {
           return snapshot;
         }
       } catch (error) {
-        if (index === endpoints.length - 1) {
+        if (index === urls.length - 1) {
           throw error;
         }
       }
