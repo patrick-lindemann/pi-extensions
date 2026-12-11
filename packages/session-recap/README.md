@@ -13,7 +13,7 @@ Show a short recap of your [Pi](https://pi.dev) session when you return to it. `
 - On-demand `/recap` command that runs at any time, even after short replies.
 - Saves each recap as a `session-recap` custom entry and restores the session file's modification time, so `pi -c` keeps opening the same session.
 - Reuses the saved recap on resume without a model call when no new messages, compactions, branch summaries, or context edits came after it.
-- Places the recap at the end of the scrollable transcript in fullscreen mode and above the editor in regular mode, or at a fixed position you choose.
+- Displays the recap as a Pi widget above or below the editor in both regular and fullscreen modes, and clears it on input, agent start, compaction, and `/tree` navigation.
 - Supports a dedicated recap model (including `alias/<name>`) with fallback to the session's active model, custom prompts, and configurable context limits.
 
 ## Usage
@@ -55,7 +55,7 @@ Create `~/.pi/agent/session-recap.json` (or `$PI_CODING_AGENT_DIR/session-recap.
 ```json
 {
   "model": "alias/fast",
-  "maxTokens": 256,
+  "maxTokens": 1024,
   "prompt": null,
   "triggers": {
     "enabled": true,
@@ -72,10 +72,9 @@ Create `~/.pi/agent/session-recap.json` (or `$PI_CODING_AGENT_DIR/session-recap.
     "includeSummary": true
   },
   "display": {
-    "header": "recap",
-    "headerColor": "accent",
-    "bodyColor": "dim",
-    "placement": "auto",
+    "format": "Recap: {text}",
+    "color": "dim",
+    "placement": "aboveEditor",
     "showStatus": true
   }
 }
@@ -88,7 +87,7 @@ Create `~/.pi/agent/session-recap.json` (or `$PI_CODING_AGENT_DIR/session-recap.
 | Key | Default | Description |
 | --- | --- | --- |
 | `model` | `null` | `provider/id` of the model that writes recaps (`alias/<name>` works), or `null` to use the session's active model. |
-| `maxTokens` | `256` | Maximum output tokens for the recap request. Replies cut off at the token limit are discarded. |
+| `maxTokens` | `1024` | Maximum output tokens for the recap request. Replies cut off at the token limit are discarded. |
 | `prompt` | `null` | Custom instruction prompt, or `null` for the built-in 1 to 3 sentence prompt. |
 | `triggers` | see below | Automatic trigger timings, focus reporting, resume behavior, and activity threshold. |
 | `context` | see below | Conversation window and broader context included in the recap request. |
@@ -113,17 +112,16 @@ If the configured `model` is unavailable or fails, `pi-session-recap` falls back
 | Key | Default | Description |
 | --- | --- | --- |
 | `recentMessages` | `30` | Number of recent projected messages included in the recap request. |
-| `includeInitialTask` | `true` | Includes the branch's first user request (after context edits) when it falls outside `recentMessages`. |
+| `includeInitialTask` | `true` | Includes the first active user request (starting from compaction when compacted, after context edits) when it falls outside `recentMessages`. |
 | `includeSummary` | `true` | Includes the latest active compaction or branch summary. |
 
 ### `display`
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `header` | `"recap"` | Label shown above the recap text. |
-| `headerColor` | `"accent"` | Color for `header`. Accepts Pi theme colors or `#rgb` / `#rrggbb` hex. |
-| `bodyColor` | `"dim"` | Color for the recap body. Accepts Pi theme colors or `#rgb` / `#rrggbb` hex. |
-| `placement` | `"auto"` | Where to render the recap: `"auto"` (transcript in fullscreen, above editor otherwise), `"aboveEditor"`, `"belowEditor"`, or `"transcript"`. |
+| `format` | `"Recap: {text}"` | Template for the recap text. Must include `{text}`. |
+| `color` | `"dim"` | Text color for the recap and status messages. Accepts Pi theme colors or `#rgb` / `#rrggbb` hex. |
+| `placement` | `"aboveEditor"` | Widget placement in both regular and fullscreen modes: `"aboveEditor"` or `"belowEditor"`. |
 | `showStatus` | `true` | Shows `Drafting recap…` in the recap view during manual (`/recap`) and idle recaps. |
 
 ## Limits

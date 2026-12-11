@@ -4,17 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, type TestContext, test } from "node:test";
 import type { Context } from "@earendil-works/pi-ai";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-  ProjectedSessionEntry,
-  SessionEntry,
-  TerminalInputHandler,
+import {
+  buildSessionProjection,
+  type ExtensionAPI,
+  type ExtensionContext,
+  type ProjectedSessionEntry,
+  type SessionEntry,
+  type TerminalInputHandler,
 } from "@earendil-works/pi-coding-agent";
-import { Container } from "@earendil-works/pi-tui";
 import { defaultConfig, loadConfig } from "../src/config.ts";
 import { buildRecapContext, hasMeaningfulActivity } from "../src/context.ts";
-import { registerExtension } from "../src/extension.ts";
+import { registerExtension, showRecap } from "../src/extension.ts";
 
 type Handler = (event: unknown, ctx: ExtensionContext) => void;
 type Command = { handler: (args: string, ctx: ExtensionContext) => Promise<void> };
@@ -92,7 +92,7 @@ test("buildRecapContext keeps the window, drops system messages and adds the ini
   const branch = [first, ...middle, big];
   const entries = [system, compaction, ...project(branch)];
 
-  const context = buildRecapContext(entries, branch);
+  const context = buildRecapContext(entries);
   assert.equal(context.messages.length, 31);
   assert.deepEqual(context.messages[0].content, "(Earlier conversation omitted.)");
   assert.ok(context.messages.every((message) => message.role !== "system"));
@@ -104,26 +104,65 @@ test("buildRecapContext keeps the window, drops system messages and adds the ini
   assert.equal(context.broaderContext, "Initial user request:\nBuild the parser\n\nSession summary:\nParser half done");
 });
 
+test("buildRecapContext starts from compaction and excludes pre-compaction prompts", () => {
+  const oldPrompt = createUser("Ancient pre-compaction prompt");
+  const oldReply = createAssistant("Old reply");
+  const keptPrompt = createUser("Retained task before compaction");
+  const keptReply = createAssistant("Working on retained task");
+  const compaction = {
+    type: "compaction",
+    id: "comp1",
+    parentId: keptReply.id,
+    timestamp: "",
+    summary: "Compacted summary of ancient work.",
+    firstKeptEntryId: keptPrompt.id,
+    tokensBefore: 1000,
+  } as SessionEntry;
+  const afterPrompt = createUser("Follow up after compaction");
+  const afterReply = createAssistant("Done follow up");
+  oldReply.parentId = oldPrompt.id;
+  keptPrompt.parentId = oldReply.id;
+  keptReply.parentId = keptPrompt.id;
+  afterPrompt.parentId = compaction.id;
+  afterReply.parentId = afterPrompt.id;
+  const branch = [oldPrompt, oldReply, keptPrompt, keptReply, compaction, afterPrompt, afterReply];
+  const projection = buildSessionProjection(branch, afterReply.id);
+
+  const context = buildRecapContext(projection.entries);
+  assert.doesNotMatch(JSON.stringify(context), /Ancient pre-compaction/);
+  assert.match(JSON.stringify(context.messages), /Retained task before compaction/);
+  assert.match(JSON.stringify(context.messages), /Follow up after compaction/);
+  assert.equal(context.broaderContext, "Session summary:\nCompacted summary of ancient work.");
+});
+
 test("buildRecapContext applies context edits to the initial request", () => {
   const omitted = createUser("Secret");
   const replaced = createUser("Old");
-  const edits = [
-    { type: "context_edit", id: "x1", parentId: null, timestamp: "", targetId: omitted.id, replacement: null },
+  const edits: SessionEntry[] = [
+    { type: "context_edit", id: "x1", parentId: replaced.id, timestamp: "", targetId: omitted.id, replacement: null },
     {
       type: "context_edit",
       id: "x2",
-      parentId: null,
+      parentId: "x1",
       timestamp: "",
       targetId: replaced.id,
       replacement: { content: "New request" },
     },
-  ] as SessionEntry[];
+  ];
+  replaced.parentId = omitted.id;
   const later: SessionEntry[] = [];
+  let prevId = "x2";
   for (let index = 0; index < 16; index++) {
-    later.push(createUser(`step ${index}`), createAssistant(`done ${index}`));
+    const u = createUser(`step ${index}`);
+    u.parentId = prevId;
+    const a = createAssistant(`done ${index}`);
+    a.parentId = u.id;
+    later.push(u, a);
+    prevId = a.id;
   }
   const branch = [omitted, replaced, ...edits, ...later];
-  const context = buildRecapContext(project(later), branch);
+  const projection = buildSessionProjection(branch, prevId);
+  const context = buildRecapContext(projection.entries);
   assert.equal(context.broaderContext, "Initial user request:\nNew request");
 });
 
@@ -160,9 +199,8 @@ test("loadConfig reads grouped keys and reports invalid or unknown ones", () => 
       includeSummary: false,
     },
     display: {
-      header: "Recap",
-      headerColor: "#ff0000",
-      bodyColor: "muted",
+      format: "Summary: {text}",
+      color: "#ff0000",
       placement: "belowEditor" as const,
       showStatus: false,
     },
@@ -179,12 +217,13 @@ test("loadConfig reads grouped keys and reports invalid or unknown ones", () => 
       prompt: "   ",
       triggers: { awaySeconds: 1, idleSeconds: "5", focusReporting: 1, duringActive: null, bogus: true },
       context: { recentMessages: 0, includeInitialTask: "no" },
-      display: { placement: "side", showStatus: 1 },
+      display: { format: "Recap only", placement: "transcript", showStatus: 1 },
       extra: 1,
     }),
   );
   assert.deepEqual(invalid.config, defaultConfig);
-  assert.equal(invalid.warnings.length, 13);
+  assert.equal(invalid.warnings.length, 14);
+  assert.ok(invalid.warnings.some((warning) => /containing "\{text\}"/.test(warning)));
   assert.match(loadConfig(writeConfig("{")).warnings[0], /invalid JSON/);
   assert.match(loadConfig(writeConfig([])).warnings[0], /JSON object/);
 });
@@ -195,9 +234,15 @@ function startExtension(
     replies = [],
     models = [sessionModel],
     branch = [createUser("Build the parser"), createAssistant("Reading", true)],
-    tuiMode = "regular",
     sessionFile,
-  }: { replies?: Reply[]; models?: FakeModel[]; branch?: SessionEntry[]; tuiMode?: string; sessionFile?: string } = {},
+    tuiMode = "regular",
+  }: {
+    replies?: Reply[];
+    models?: FakeModel[];
+    branch?: SessionEntry[];
+    sessionFile?: string;
+    tuiMode?: "regular" | "fullscreen";
+  } = {},
 ) {
   const handlers = new Map<string, Handler>();
   const commands = new Map<string, Command>();
@@ -208,9 +253,8 @@ function startExtension(
     branch.push({ type: "custom", id: `e${nextId++}`, parentId: null, timestamp: "", customType, data });
   });
   const widgets = new Map<string, unknown>();
+  const widgetPlacements = new Map<string, unknown>();
   const inputHandlers = new Set<TerminalInputHandler>();
-  const document = new Container();
-  const tui = { mode: tuiMode, children: [document] };
   const requests: { model: FakeModel; context: Context; options: Record<string, unknown> }[] = [];
   const pi = {
     on: (event: string, handler: Handler) => handlers.set(event, handler),
@@ -227,14 +271,17 @@ function startExtension(
       notify,
       theme: { fg: (_color: string, text: string) => text, bold: (text: string) => text },
       setStatus,
-      setWidget: (key: string, content: unknown) => {
-        const previous = widgets.get(key) as { dispose?: () => void } | undefined;
-        previous?.dispose?.();
-        widgets.delete(key);
+      setWidget: (key: string, content: unknown, options?: unknown) => {
         if (typeof content === "function") {
-          widgets.set(key, content(tui, {}));
-        } else if (content !== undefined) {
+          // Pi calls a widget factory with its TUI, as `setExtensionWidget` does.
+          content({ mode: tuiMode });
+        }
+        if (content === undefined) {
+          widgets.delete(key);
+          widgetPlacements.delete(key);
+        } else {
           widgets.set(key, content);
+          widgetPlacements.set(key, options);
         }
       },
       onTerminalInput: (handler: TerminalInputHandler) => {
@@ -289,9 +336,9 @@ function startExtension(
     appendUsage,
     appendEntry,
     widgets,
+    widgetPlacements,
     requests,
     branch,
-    document,
     sendInput,
   };
 }
@@ -349,7 +396,7 @@ test("/recap sends only the conversation and saves the recap without changing th
   assert.deepEqual(requests[0].options, {
     signal: requests[0].options.signal,
     cacheRetention: "none",
-    maxTokens: 256,
+    maxTokens: 1024,
     sessionId: "s1",
   });
   assert.match(JSON.stringify(requests[0].context.messages.at(-1)), /The user stepped away/);
@@ -364,12 +411,12 @@ test("/recap sends only the conversation and saves the recap without changing th
     model: "team/fast",
     usage,
   });
-  assert.deepEqual(widgets.get("session-recap"), ["recap", "Building the parser. Next: tests.", ""]);
+  assert.deepEqual(widgets.get("session-recap"), ["Recap: Building the parser. Next: tests.", ""]);
 });
 
-test("falls back to the session model once and drops a cut reply", async () => {
+test("falls back to the session model on error or length truncation and reports cut manual recaps", async () => {
   const fast = { provider: "alias", id: "fast" };
-  const { commands, ctx, requests, notify, appendEntry } = startExtension(
+  const { commands, ctx, requests, notify, appendEntry, widgets } = startExtension(
     { model: "alias/fast" },
     { models: [sessionModel, fast], replies: [{ stopReason: "error" }, { stopReason: "length" }] },
   );
@@ -381,6 +428,22 @@ test("falls back to the session model once and drops a cut reply", async () => {
   assert.equal(notify.mock.callCount(), 1);
   assert.match(notify.mock.calls[0].arguments[0], /^pi-session-recap: the request to "alias\/fast" failed/);
   assert.equal(appendEntry.mock.callCount(), 0);
+  assert.deepEqual(widgets.get("session-recap"), [
+    "Recap hit the output token limit. Increase maxTokens in session-recap.json.",
+    "",
+  ]);
+
+  const retried = startExtension(
+    { model: "alias/fast" },
+    {
+      models: [sessionModel, fast],
+      replies: [{ stopReason: "length" }, { text: "Recovered recap." }],
+    },
+  );
+  await retried.commands.get("recap")?.handler("", retried.ctx);
+  assert.equal(retried.requests.length, 2);
+  assert.match(String(retried.notify.mock.calls[0].arguments[0]), /hit the output token limit/);
+  assert.deepEqual(retried.widgets.get("session-recap"), ["Recap: Recovered recap.", ""]);
 });
 
 test("reports a failed request with the session model as an error", async () => {
@@ -413,7 +476,7 @@ test("shows a saved recap on resume without a request while nothing changed", as
   t.mock.timers.tick(300);
   await flush();
   assert.equal(requests.length, 0);
-  assert.deepEqual(widgets.get("session-recap"), ["recap", "Saved recap", ""]);
+  assert.deepEqual(widgets.get("session-recap"), ["Recap: Saved recap", ""]);
 });
 
 test("drafts a recap on resume when the session changed after the saved one", async (t) => {
@@ -489,6 +552,14 @@ test("focus reporting drafts an away recap and leaves the sequences to Pi", asyn
   assert.deepEqual(sequences, ["\x1b[?1004h", "\x1b[?1004l"]);
 });
 
+test("leaves focus reporting on at shutdown in fullscreen mode, which owns it", (t) => {
+  const sequences = mockTerminal(t);
+  const { emit } = startExtension({}, { tuiMode: "fullscreen" });
+  emit("session_start", { reason: "new" });
+  emit("session_shutdown");
+  assert.deepEqual(sequences, ["\x1b[?1004h"]);
+});
+
 test("an away recap waits for the run to end and a turn end while away drafts after 3 s", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   mockTerminal(t);
@@ -527,24 +598,18 @@ test("duringActive drafts while the agent runs but does not save", async (t) => 
   assert.ok(widgets.has("session-recap"));
 });
 
-test("leaves focus reporting on at shutdown in fullscreen mode and puts the recap in the transcript", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const sequences = mockTerminal(t);
-  const { emit, commands, ctx, document, widgets } = startExtension({}, { tuiMode: "fullscreen" });
-  emit("session_start", { reason: "new" });
+test("clears the recap widget on tree navigation and compaction", async () => {
+  const { emit, commands, ctx, widgets } = startExtension({});
   await commands.get("recap")?.handler("", ctx);
-  assert.equal(document.children.length, 1);
-  assert.deepEqual(
-    document.render(40).map((line) => line.trim()),
-    ["", "recap", "Building the parser. Next: tests."],
-  );
+  assert.deepEqual(widgets.get("session-recap"), ["Recap: Building the parser. Next: tests.", ""]);
 
-  emit("input");
-  assert.equal(document.children.length, 0);
+  emit("session_tree");
   assert.equal(widgets.has("session-recap"), false);
 
-  emit("session_shutdown");
-  assert.deepEqual(sequences, ["\x1b[?1004h"]);
+  await commands.get("recap")?.handler("", ctx);
+  assert.equal(widgets.has("session-recap"), true);
+  emit("session_compact");
+  assert.equal(widgets.has("session-recap"), false);
 });
 
 test("does not enable focus reporting when it is off or stdout is no terminal", (t) => {
@@ -595,13 +660,26 @@ test("session_start cancels pending timers and allows showing a saved recap agai
   assert.ok(widgets.has("session-recap"));
 });
 
-test("honors custom prompt, maxTokens, display header and triggers.onResume false", async (t) => {
+test("showRecap keeps dollar patterns literal and strips control characters", () => {
+  const widgets = new Map<string, unknown>();
+  const ctx = {
+    hasUI: true,
+    ui: {
+      theme: { fg: (_color: string, text: string) => text },
+      setWidget: (key: string, content: unknown) => widgets.set(key, content),
+    },
+  } as unknown as ExtensionContext;
+  showRecap(ctx, "Costs $& and $$5.\x1b]0;title\x07 Next: tests.");
+  assert.deepEqual(widgets.get("session-recap"), ["Recap: Costs $& and $$5.]0;title Next: tests.", ""]);
+});
+
+test("honors custom prompt, maxTokens, display format and triggers.onResume false", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { emit, commands, ctx, requests, widgets } = startExtension({
     maxTokens: 128,
     prompt: "Custom recap prompt.",
     triggers: { onResume: false },
-    display: { header: "Summary", placement: "aboveEditor" },
+    display: { format: "Summary: {text}", placement: "aboveEditor" },
   });
   emit("session_start", { reason: "resume" });
   t.mock.timers.tick(300);
@@ -611,36 +689,20 @@ test("honors custom prompt, maxTokens, display header and triggers.onResume fals
   await commands.get("recap")?.handler("", ctx);
   assert.equal(requests[0].options.maxTokens, 128);
   assert.match(JSON.stringify(requests[0].context.messages.at(-1)), /Custom recap prompt\./);
-  assert.deepEqual(widgets.get("session-recap"), ["Summary", "Building the parser. Next: tests.", ""]);
+  assert.deepEqual(widgets.get("session-recap"), ["Summary: Building the parser. Next: tests.", ""]);
 });
 
-test("/recap shows drafting state in the main view without footer status and replaces it in place", async () => {
-  const regularGate = Promise.withResolvers<void>();
-  const regular = startExtension({}, { replies: [{ wait: regularGate.promise }] });
-  const regularRun = regular.commands.get("recap")?.handler("", regular.ctx);
-  assert.deepEqual(regular.widgets.get("session-recap"), ["recap", "Drafting recap…", ""]);
-  assert.equal(regular.setStatus.mock.callCount(), 0);
-  regularGate.resolve();
-  await regularRun;
-  assert.deepEqual(regular.widgets.get("session-recap"), ["recap", "Building the parser. Next: tests.", ""]);
-  assert.equal(regular.setStatus.mock.callCount(), 0);
-
-  const fullscreenGate = Promise.withResolvers<void>();
-  const fullscreen = startExtension({}, { tuiMode: "fullscreen", replies: [{ wait: fullscreenGate.promise }] });
-  const fullscreenRun = fullscreen.commands.get("recap")?.handler("", fullscreen.ctx);
-  assert.equal(fullscreen.document.children.length, 1);
-  assert.deepEqual(
-    fullscreen.document.render(40).map((line) => line.trim()),
-    ["", "recap", "Drafting recap…"],
-  );
-  fullscreenGate.resolve();
-  await fullscreenRun;
-  assert.equal(fullscreen.document.children.length, 1);
-  assert.deepEqual(
-    fullscreen.document.render(40).map((line) => line.trim()),
-    ["", "recap", "Building the parser. Next: tests."],
-  );
-  assert.equal(fullscreen.setStatus.mock.callCount(), 0);
+test("/recap shows drafting state as a widget without footer status and replaces it in place", async () => {
+  const gate = Promise.withResolvers<void>();
+  const run = startExtension({}, { replies: [{ wait: gate.promise }] });
+  const commandRun = run.commands.get("recap")?.handler("", run.ctx);
+  assert.deepEqual(run.widgets.get("session-recap"), ["Drafting recap…", ""]);
+  assert.deepEqual(run.widgetPlacements.get("session-recap"), { placement: "aboveEditor" });
+  assert.equal(run.setStatus.mock.callCount(), 0);
+  gate.resolve();
+  await commandRun;
+  assert.deepEqual(run.widgets.get("session-recap"), ["Recap: Building the parser. Next: tests.", ""]);
+  assert.equal(run.setStatus.mock.callCount(), 0);
 });
 
 test("clears the drafting placeholder on error, empty result, stale context, and ignores replaced-session abort", async () => {
@@ -655,7 +717,7 @@ test("clears the drafting placeholder on error, empty result, stale context, and
   const staleGate = Promise.withResolvers<void>();
   const stale = startExtension({}, { replies: [{ wait: staleGate.promise }] });
   const staleRun = stale.commands.get("recap")?.handler("", stale.ctx);
-  assert.deepEqual(stale.widgets.get("session-recap"), ["recap", "Drafting recap…", ""]);
+  assert.deepEqual(stale.widgets.get("session-recap"), ["Drafting recap…", ""]);
   stale.branch.push(createUser("New message"));
   staleGate.resolve();
   await staleRun;
@@ -664,7 +726,7 @@ test("clears the drafting placeholder on error, empty result, stale context, and
   const abortGate = Promise.withResolvers<void>();
   const aborted = startExtension({}, { replies: [{ wait: abortGate.promise }] });
   const abortedRun = aborted.commands.get("recap")?.handler("", aborted.ctx);
-  assert.deepEqual(aborted.widgets.get("session-recap"), ["recap", "Drafting recap…", ""]);
+  assert.deepEqual(aborted.widgets.get("session-recap"), ["Drafting recap…", ""]);
   aborted.ctx.ui.setWidget = () => {
     throw new Error("session replaced");
   };
@@ -693,11 +755,11 @@ test("/recap on an empty session shows a message while automatic triggers stay s
 
   await commands.get("recap")?.handler("", ctx);
   assert.equal(requests.length, 0);
-  assert.deepEqual(widgets.get("session-recap"), ["recap", "Nothing to recap yet — no messages in this session.", ""]);
+  assert.deepEqual(widgets.get("session-recap"), ["Nothing to recap yet — no messages in this session.", ""]);
 });
 
-test("belowEditor placement keeps header and body without a trailing blank line", async () => {
+test("belowEditor placement keeps recap without a trailing blank line", async () => {
   const { commands, ctx, widgets } = startExtension({ display: { placement: "belowEditor" } });
   await commands.get("recap")?.handler("", ctx);
-  assert.deepEqual(widgets.get("session-recap"), ["recap", "Building the parser. Next: tests."]);
+  assert.deepEqual(widgets.get("session-recap"), ["Recap: Building the parser. Next: tests."]);
 });

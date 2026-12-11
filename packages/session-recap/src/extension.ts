@@ -1,7 +1,7 @@
 import { statSync, utimesSync } from "node:fs";
 import type { Api, AssistantMessage, Context, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ThemeColor } from "@earendil-works/pi-coding-agent";
-import { type Component, Container, parseColor, Spacer, Text, type TUI } from "@earendil-works/pi-tui";
+import { parseColor, type TUI } from "@earendil-works/pi-tui";
 import { type DisplayConfig, defaultConfig, loadConfig } from "./config.ts";
 import { buildRecapContext, hasMeaningfulActivity, type RecapContext } from "./context.ts";
 
@@ -33,6 +33,10 @@ function extractText(message: AssistantMessage): string {
     .trim();
 }
 
+function isSameModel(a: Model<Api> | undefined, b: Model<Api>): boolean {
+  return a?.provider === b.provider && a.id === b.id;
+}
+
 function applyColor(ctx: ExtensionContext, text: string, color: string, fallback: ThemeColor): string {
   const theme = ctx.ui.theme;
   if (/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color) && typeof theme.style === "function") {
@@ -45,20 +49,6 @@ function applyColor(ctx: ExtensionContext, text: string, color: string, fallback
   }
 }
 
-/** Returns the TUI that renders extension widgets, or `undefined` outside the interactive terminal. */
-function findTui(ctx: ExtensionContext): TUI | undefined {
-  let tui: TUI | undefined;
-  ctx.ui.setWidget(
-    RECAP_KEY,
-    (candidate) => {
-      tui = candidate;
-      return new Container();
-    },
-    { placement: "belowEditor" },
-  );
-  return tui;
-}
-
 export function clearRecap(ctx: ExtensionContext): void {
   if (!ctx.hasUI) {
     return;
@@ -66,48 +56,26 @@ export function clearRecap(ctx: ExtensionContext): void {
   ctx.ui.setWidget(RECAP_KEY, undefined);
 }
 
+function showMessage(ctx: ExtensionContext, text: string, display: DisplayConfig = defaultConfig.display): void {
+  const line = applyColor(ctx, text, display.color, "dim");
+  if (display.placement === "belowEditor") {
+    ctx.ui.setWidget(RECAP_KEY, [line], { placement: "belowEditor" });
+    return;
+  }
+  ctx.ui.setWidget(RECAP_KEY, [line, ""], { placement: "aboveEditor" });
+}
+
 /**
- * Shows a recap using `display` settings. With `placement: "auto"`, fullscreen mode places it at the
- * end of the scrollable transcript and regular mode places it above the editor. `clearRecap` removes it.
+ * Shows a recap as a widget using `display` settings. `clearRecap` removes it.
  */
 export function showRecap(ctx: ExtensionContext, recap: string, display: DisplayConfig = defaultConfig.display): void {
-  const header = applyColor(ctx, ctx.ui.theme.bold(display.header), display.headerColor, "accent");
-  const body = applyColor(ctx, recap, display.bodyColor, "dim");
-  if (display.placement === "aboveEditor") {
-    ctx.ui.setWidget(RECAP_KEY, [header, body, ""], { placement: "aboveEditor" });
-    return;
-  }
-  if (display.placement === "belowEditor") {
-    ctx.ui.setWidget(RECAP_KEY, [header, body], { placement: "belowEditor" });
-    return;
-  }
-  const tui = findTui(ctx);
-  // Pi mounts the scrollable document as its first TUI child.
-  const document = tui?.children[0];
-  const useTranscript =
-    document instanceof Container && (display.placement === "transcript" || tui?.mode === "fullscreen");
-  if (!useTranscript) {
-    ctx.ui.setWidget(RECAP_KEY, [header, body, ""], { placement: "aboveEditor" });
-    return;
-  }
-  const content = new Container();
-  content.addChild(new Spacer(1));
-  content.addChild(new Text(header, 1, 0));
-  content.addChild(new Text(body, 1, 0));
-  const transcriptRecap: Component = {
-    render: (width) => (display.placement === "transcript" || tui?.mode === "fullscreen" ? content.render(width) : []),
-    invalidate: () => content.invalidate(),
-  };
-  document.addChild(transcriptRecap);
-  // The empty widget ties the transcript entry to the widget key, so that clearRecap removes both.
-  ctx.ui.setWidget(
-    RECAP_KEY,
-    () => ({
-      render: () => [],
-      invalidate: () => {},
-      dispose: () => document.removeChild(transcriptRecap),
-    }),
-    { placement: "belowEditor" },
+  // Control characters such as ESC in model text would reach the terminal as escape sequences.
+  const text = recap.replace(/\p{Cc}/gu, "");
+  // A replacer function keeps `$&` and `$$` in the recap literal.
+  showMessage(
+    ctx,
+    display.format.replaceAll("{text}", () => text),
+    display,
   );
 }
 
@@ -137,12 +105,9 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
   }
 
   function recordUsage(message: AssistantMessage): void {
-    if (!message.usage) {
-      return;
-    }
-    // Older hosts have no appendUsage, and a failed record must not stop the recap.
+    // The call throws once the session is replaced, and a failed record must not stop the recap.
     try {
-      pi.appendUsage?.({
+      pi.appendUsage({
         kind: "session-recap",
         provider: message.provider,
         model: message.responseModel ?? message.model,
@@ -186,7 +151,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     recapContext: RecapContext,
     ctx: ExtensionContext,
     signal: AbortSignal,
-  ): Promise<SavedRecap | undefined> {
+  ): Promise<{ recap?: SavedRecap; truncated?: boolean }> {
     const fallback = ctx.model;
     if (config.model) {
       const slash = config.model.indexOf("/");
@@ -195,10 +160,17 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
         warn(ctx, `model "${config.model}" is not available`);
       } else {
         try {
-          return toRecap(await requestRecap(configured, recapContext, ctx, signal), configured);
+          const message = await requestRecap(configured, recapContext, ctx, signal);
+          const recap = toRecap(message, configured);
+          if (recap) {
+            return { recap };
+          }
+          if (message.stopReason !== "length" || signal.aborted || isSameModel(fallback, configured)) {
+            return { truncated: message.stopReason === "length" };
+          }
+          warn(ctx, `the request to "${config.model}" hit the output token limit`);
         } catch (error) {
-          const isSameModel = fallback?.provider === configured.provider && fallback.id === configured.id;
-          if (signal.aborted || isSameModel) {
+          if (signal.aborted || isSameModel(fallback, configured)) {
             throw error;
           }
           warn(ctx, `the request to "${config.model}" failed (${(error as Error).message})`);
@@ -206,15 +178,24 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
       }
     }
     if (!fallback) {
-      return undefined;
+      return {};
     }
-    return toRecap(await requestRecap(fallback, recapContext, ctx, signal), fallback);
+    const message = await requestRecap(fallback, recapContext, ctx, signal);
+    return { recap: toRecap(message, fallback), truncated: message.stopReason === "length" };
   }
 
   // A reply cut by an abort or the token limit holds half a sentence, which orients nobody.
   function toRecap(message: AssistantMessage, model: Model<Api>): SavedRecap | undefined {
     const text = message.stopReason === "stop" ? extractText(message) : "";
     return text ? { text, model: `${model.provider}/${model.id}` } : undefined;
+  }
+
+  function clearTimers(): void {
+    clearIdleTimer();
+    clearAwayTimer();
+    clearPostTurnTimer();
+    clearTimeout(resumeTimer);
+    resumeTimer = undefined;
   }
 
   function clearIdleTimer(): void {
@@ -239,27 +220,38 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
 
   function saveRecap(ctx: ExtensionContext, recap: SavedRecap): void {
     // Keeping the file times keeps the session's place in `pi -c` and the session picker.
+    // The file times are cosmetic, so a failed stat or restore must not hide the recap.
     const file = ctx.sessionManager.getSessionFile();
-    const times = file ? statSync(file) : undefined;
+    let times: { atimeMs: number; mtimeMs: number } | undefined;
+    try {
+      times = file ? statSync(file) : undefined;
+    } catch {}
     pi.appendEntry<SavedRecap>(RECAP_KEY, recap);
     if (file && times) {
-      utimesSync(file, times.atimeMs / 1000, times.mtimeMs / 1000);
+      try {
+        utimesSync(file, times.atimeMs / 1000, times.mtimeMs / 1000);
+      } catch {}
     }
   }
 
   async function generateAndShow(ctx: ExtensionContext, reason: RecapReason): Promise<void> {
-    if (!ctx.hasUI) {
+    let hasUI: boolean;
+    try {
+      hasUI = ctx.hasUI;
+    } catch {
+      return;
+    }
+    if (!hasUI) {
       return;
     }
     const projection = ctx.sessionManager.buildSessionProjection();
     if (reason !== "manual" && !hasMeaningfulActivity(projection.entries, config.triggers.minAssistantWords)) {
       return;
     }
-    const branch = ctx.sessionManager.getBranch();
-    const recapContext = buildRecapContext(projection.entries, branch, config.context);
+    const recapContext = buildRecapContext(projection.entries, config.context);
     if (recapContext.messages.length === 0 && !recapContext.broaderContext) {
       if (reason === "manual") {
-        showRecap(ctx, "Nothing to recap yet — no messages in this session.", config.display);
+        showMessage(ctx, "Nothing to recap yet — no messages in this session.", config.display);
       }
       return;
     }
@@ -269,9 +261,11 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     }
 
     if (reason === "resume") {
-      const latest = branch.findLast(
-        (entry) => (entry.type === "custom" && entry.customType === RECAP_KEY) || CONTENT_ENTRY_TYPES.has(entry.type),
-      );
+      const latest = ctx.sessionManager
+        .getBranch()
+        .findLast(
+          (entry) => (entry.type === "custom" && entry.customType === RECAP_KEY) || CONTENT_ENTRY_TYPES.has(entry.type),
+        );
       const saved = latest?.type === "custom" ? (latest.data as Partial<SavedRecap> | undefined) : undefined;
       if (typeof saved?.text === "string") {
         lastDraftedContext = fingerprint;
@@ -286,19 +280,26 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     const showStatus = config.display.showStatus && (reason === "manual" || reason === "idle");
     let shown = false;
     if (showStatus) {
-      showRecap(ctx, "Drafting recap…", config.display);
+      showMessage(ctx, "Drafting recap…", config.display);
     }
     try {
-      const recap = await generateRecap(recapContext, ctx, controller.signal);
+      const { recap, truncated } = await generateRecap(recapContext, ctx, controller.signal);
       // The signal check comes first because the context of a replaced session throws on use.
-      if (controller.signal.aborted || !recap) {
+      if (controller.signal.aborted) {
         return;
       }
-      const current = buildRecapContext(
-        ctx.sessionManager.buildSessionProjection().entries,
-        ctx.sessionManager.getBranch(),
-        config.context,
-      );
+      if (!recap) {
+        if (reason === "manual" && truncated) {
+          showMessage(
+            ctx,
+            "Recap hit the output token limit. Increase maxTokens in session-recap.json.",
+            config.display,
+          );
+          shown = true;
+        }
+        return;
+      }
+      const current = buildRecapContext(ctx.sessionManager.buildSessionProjection().entries, config.context);
       if (JSON.stringify(current) !== fingerprint) {
         return;
       }
@@ -375,7 +376,11 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
       return;
     }
     focusEnabled = true;
-    focusTui = findTui(ctx);
+    // A widget factory receives Pi's TUI, whose `mode` follows later switches between regular and fullscreen.
+    ctx.ui.setWidget(RECAP_KEY, (tui) => {
+      focusTui = tui;
+      return { render: () => [], invalidate() {} };
+    });
     ctx.ui.setWidget(RECAP_KEY, undefined);
     // The handler leaves the sequences unconsumed, so that Pi's fullscreen mode still receives them.
     unsubscribeInput = ctx.ui.onTerminalInput((data) => {
@@ -457,12 +462,22 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     }
   });
 
+  pi.on("session_tree", (_event, ctx) => {
+    clearTimers();
+    cancelActive();
+    awayRecapPending = false;
+    lastDraftedContext = undefined;
+    clearRecap(ctx);
+  });
+
+  pi.on("session_compact", (_event, ctx) => {
+    lastDraftedContext = undefined;
+    clearRecap(ctx);
+  });
+
   pi.on("session_shutdown", () => {
     agentActive = false;
-    clearIdleTimer();
-    clearAwayTimer();
-    clearPostTurnTimer();
-    clearTimeout(resumeTimer);
+    clearTimers();
     cancelActive();
     detachFocusReporting();
   });
@@ -473,11 +488,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     awayRecapPending = false;
     lastDraftedContext = undefined;
     warned = false;
-    clearIdleTimer();
-    clearAwayTimer();
-    clearPostTurnTimer();
-    clearTimeout(resumeTimer);
-    resumeTimer = undefined;
+    clearTimers();
     cancelActive();
     const loaded = loadConfig(path);
     config = loaded.config;
