@@ -21,8 +21,8 @@ export function registerExtension(pi: ExtensionAPI): void {
               ctx,
               footerData,
               thinkingLevel: pi.getThinkingLevel(),
-              // Pi tells its own footer when auto-compaction changes, but not extension footers, so it is read each frame.
-              autoCompact: pi.getSettings().compaction?.enabled !== false,
+              // Pi tells its own footer when auto-compaction changes, but not extension footers.
+              isAutoCompact: () => pi.getSettings().compaction?.enabled !== false,
             },
             footerData.getExtensionStatuses(),
             theme,

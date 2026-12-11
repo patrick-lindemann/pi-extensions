@@ -47,8 +47,8 @@
     "image": "https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/footer/docs/screenshot.png"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-tui": "*"
+    "@earendil-works/pi-coding-agent": ">=1.0.0",
+    "@earendil-works/pi-tui": ">=1.0.0"
   },
   "dependencies": {
     "color-name": "^2.1.1"

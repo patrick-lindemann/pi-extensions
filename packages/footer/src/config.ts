@@ -11,6 +11,7 @@ export const textPrefix = "text:";
 
 const cwdStyles: readonly CwdStyle[] = ["home", "full", "name"];
 const decimalsItems: readonly string[] = ["cost", "cacheHit", "context"];
+const maxDecimals = 100;
 
 /** Style and options of one item, set once by name in `items`. */
 export interface ItemStyle {
@@ -287,10 +288,15 @@ function _readItems(value: unknown, isColor: ColorCheck, warnings: string[]): Re
       const decimals = style.decimals;
       if (!decimalsItems.includes(name)) {
         warnings.push(`${where}.decimals is only for ${decimalsItems.join(", ")}. It is skipped.`);
-      } else if (typeof decimals === "number" && Number.isInteger(decimals) && decimals >= 0) {
+      } else if (
+        typeof decimals === "number" &&
+        Number.isInteger(decimals) &&
+        decimals >= 0 &&
+        decimals <= maxDecimals
+      ) {
         result.decimals = decimals;
       } else {
-        warnings.push(`${where}.decimals must be a whole number of 0 or more. It is skipped.`);
+        warnings.push(`${where}.decimals must be a whole number from 0 to ${maxDecimals}. It is skipped.`);
       }
     }
     if (style.alwaysShow !== undefined) {

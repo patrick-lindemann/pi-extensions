@@ -3,7 +3,9 @@ import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { parseColor, rgbColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import namedColors from "color-name";
 import { type FooterConfig, type ItemStyle, resolveStyle, statusPrefix, textPrefix } from "./config.ts";
-import { type BuiltinItem, type FooterState, type ItemValue, itemReaders, readStats } from "./items.ts";
+import { type BuiltinItem, type FooterState, type ItemValue, itemReaders, readStats, usageItems } from "./items.ts";
+
+const hexColor = /^#(?:[\da-f]{3}|[\da-f]{6})$/iu;
 
 type LayoutTheme = Pick<Theme, "fg" | "bold" | "style">;
 
@@ -31,8 +33,10 @@ export function renderLayout(
   theme: LayoutTheme,
   width: number,
 ): string[] {
-  const stats = readStats(state);
   const placed = new Set(config.lines.flat(2));
+  const needUsage = [...usageItems].some((item) => placed.has(item));
+  const needContext = placed.has("context") || (placed.has("auto") && config.contextColors !== false);
+  const stats = readStats(state, { usage: needUsage, context: needContext });
   // Pi sorts status entries by key, so the entries that no item places follow the same order.
   const unplaced = [...statuses.keys()]
     .filter((key) => !placed.has(statusPrefix + key) && !config.excludeStatuses.includes(key))
@@ -91,7 +95,7 @@ export function applyColor(theme: Pick<Theme, "fg" | "style">, text: string, col
   if (color === "none" || !text) {
     return text;
   }
-  if (/^#(?:[\da-f]{3}|[\da-f]{6})$/iu.test(color)) {
+  if (hexColor.test(color)) {
     return theme.style(text, { fg: parseColor(color) });
   }
   const name = color.toLowerCase() as keyof typeof namedColors;
@@ -112,7 +116,7 @@ export function applyColor(theme: Pick<Theme, "fg" | "style">, text: string, col
  * @returns True for a hex value, a CSS color name or a color of the theme.
  */
 export function isKnownColor(theme: Pick<Theme, "fg">, color: string): boolean {
-  if (/^#(?:[\da-f]{3}|[\da-f]{6})$/iu.test(color) || Object.hasOwn(namedColors, color.toLowerCase())) {
+  if (hexColor.test(color) || Object.hasOwn(namedColors, color.toLowerCase())) {
     return true;
   }
   try {

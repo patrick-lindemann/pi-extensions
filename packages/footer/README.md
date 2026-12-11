@@ -186,7 +186,7 @@ Each key in `items` configures that item wherever it appears in `lines`. User fi
 | `separator` | Any item | Text inserted before the item when another item precedes it in the same column. |
 | `priority` | Any item | Drop order on narrow terminals; lower numbers disappear first. Built-in `provider` defaults to `0`. |
 | `style` | `cwd` | Path format: `"home"` (`~/work/project`, default), `"full"`, or `"name"` (`project`). |
-| `decimals` | `cost`, `cacheHit`, `context` | Whole number of decimal places (`3` for `cost`, `1` for `cacheHit` and `context`). |
+| `decimals` | `cost`, `cacheHit`, `context` | Whole number of decimal places from `0` to `100` (`3` for `cost`, `1` for `cacheHit` and `context`). |
 | `alwaysShow` | `provider` | `true` shows the provider even when Pi has only one configured provider. |
 
 Status entries (`status:<key>` and `status:*`) preserve the colors set by their extension by default (`"none"`). Setting another `color` strips their ANSI codes and applies the configured color. A style on `"status:*"` acts as a fallback for any status entry without its own entry in `items`.
