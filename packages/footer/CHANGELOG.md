@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Read the auto-compaction setting only when the layout shows the `auto` item, instead of copying all Pi settings on every redraw.
+- Rejected `items.*.decimals` values above `100` with a config warning instead of crashing `toFixed` at render time.
+- Skipped scanning session entries and context usage when a layout does not render those items, cached session stats across redraws, and derived virtual model routes from active projected context instead of raw branch history so compacted routes disappear.
+- Looked up the virtual model route in the model catalog on each render, so a provider refresh shows at once.
+- Required Pi 1.0.0 or later as a peer dependency.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
