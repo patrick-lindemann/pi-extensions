@@ -1,5 +1,13 @@
 import { CustomEditor, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { type Aliases, deleteAlias, loadConfig, normalizeAliasName, resolveConfigPaths, saveAlias } from "./config.ts";
+import {
+  type Aliases,
+  deleteAlias,
+  loadConfig,
+  MANAGEMENT_COMMAND,
+  normalizeAliasName,
+  resolveConfigPaths,
+  saveAlias,
+} from "./config.ts";
 
 export {
   type AliasEntry,
@@ -8,11 +16,41 @@ export {
   defaultConfig,
   deleteAlias,
   loadConfig,
+  MANAGEMENT_COMMAND,
   saveAlias,
 } from "./config.ts";
 
 const SUBCOMMANDS = ["list", "set", "delete"] as const;
-const USAGE = "/command-aliases [list | set [--project] <alias> <target> | delete [--project] <alias>]";
+const USAGE = `/${MANAGEMENT_COMMAND} [list | set [--project] <alias> <target> | delete [--project] <alias>]`;
+// Pi neither exports its built-in command list nor includes built-ins in `pi.getCommands()`.
+const BUILTIN_COMMANDS = new Set([
+  "settings",
+  "model",
+  "tree",
+  "thinking",
+  "scoped-models",
+  "export",
+  "import",
+  "share",
+  "bug",
+  "copy",
+  "name",
+  "session",
+  "changelog",
+  "hotkeys",
+  "fork",
+  "clone",
+  "trust",
+  "login",
+  "logout",
+  "new",
+  "compact",
+  "resume",
+  "reload",
+  "quit",
+]);
+// Pi does not export `EditorFactory` from its package root.
+type EditorFactory = NonNullable<Parameters<ExtensionContext["ui"]["setEditorComponent"]>[0]>;
 
 /** Returns `text` with a leading `/alias` replaced by `/target`, or `text` unchanged. */
 export function expandAlias(text: string, aliases: Aliases): string {
@@ -25,20 +63,58 @@ export function expandAlias(text: string, aliases: Aliases): string {
 }
 
 export function registerExtension(pi: ExtensionAPI, paths?: string | readonly string[]): void {
-  const initialFiles = resolveConfigPaths(paths);
-  const { config, warnings } = loadConfig(initialFiles);
-  const { aliases } = config;
+  const explicitFiles = paths !== undefined ? resolveConfigPaths(paths) : undefined;
+  const aliases: Aliases = new Map();
+  const registeredAliasCommands = new Set<string>();
+  let wrappedEditor: EditorFactory | undefined;
 
   function activeFiles(ctx: ExtensionContext): string[] {
-    return paths === undefined ? resolveConfigPaths(undefined, ctx.cwd) : initialFiles;
+    if (explicitFiles !== undefined) {
+      return explicitFiles;
+    }
+    return resolveConfigPaths(undefined, ctx.cwd, ctx.isProjectTrusted());
   }
 
-  function reloadAliases(files: readonly string[]): void {
-    const reloaded = loadConfig(files).config.aliases;
-    aliases.clear();
-    for (const [key, entry] of reloaded) {
-      aliases.set(key, entry);
+  function selectTargetFile(ctx: ExtensionContext, files: readonly string[], project: boolean): string | undefined {
+    if (project && explicitFiles === undefined && !ctx.isProjectTrusted()) {
+      ctx.ui.notify("pi-command-aliases: project config is disabled because this project is not trusted.", "error");
+      return undefined;
     }
+    const targetFile = project ? files[1] : files[0];
+    if (!targetFile) {
+      ctx.ui.notify("Project config path is not available.", "error");
+    }
+    return targetFile;
+  }
+
+  function reloadAliases(files: readonly string[]): string[] {
+    const loaded = loadConfig(files);
+    aliases.clear();
+    for (const [key, entry] of loaded.config.aliases) {
+      if (key !== MANAGEMENT_COMMAND) {
+        aliases.set(key, entry);
+      }
+    }
+    return loaded.warnings;
+  }
+
+  function getExistingCommandNames(): Set<string> {
+    const names = new Set<string>(BUILTIN_COMMANDS);
+    for (const command of pi.getCommands()) {
+      if (!registeredAliasCommands.has(command.name)) {
+        names.add(command.name);
+      }
+    }
+    names.add(MANAGEMENT_COMMAND);
+    return names;
+  }
+
+  function warnIfShadowing(ctx: ExtensionContext, alias: string, existing: ReadonlySet<string>): boolean {
+    if (!existing.has(alias)) {
+      return false;
+    }
+    ctx.ui.notify(`pi-command-aliases: alias /${alias} shadows existing command /${alias}`, "warning");
+    return true;
   }
 
   function listAliases(ctx: ExtensionContext): void {
@@ -71,14 +147,14 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
       return;
     }
     const files = activeFiles(ctx);
-    const targetFile = project ? files[1] : files[0];
+    const targetFile = selectTargetFile(ctx, files, project);
     if (!targetFile) {
-      ctx.ui.notify("Project config path is not available.", "error");
       return;
     }
     try {
       const saved = saveAlias(targetFile, match[1], match[2]);
       reloadAliases(files);
+      warnIfShadowing(ctx, saved.alias, getExistingCommandNames());
       const scope = project ? "project" : "global";
       ctx.ui.notify(
         `Saved /${saved.alias} -> /${saved.target} (${scope}). Run /reload to refresh slash autocomplete.`,
@@ -106,9 +182,8 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
       return;
     }
     const files = activeFiles(ctx);
-    const targetFile = project ? files[1] : files[0];
+    const targetFile = selectTargetFile(ctx, files, project);
     if (!targetFile) {
-      ctx.ui.notify("Project config path is not available.", "error");
       return;
     }
     try {
@@ -132,7 +207,7 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
     }
   }
 
-  pi.registerCommand("command-aliases", {
+  pi.registerCommand(MANAGEMENT_COMMAND, {
     description: `Manage command aliases: ${USAGE}`,
     getArgumentCompletions: (prefix) => {
       const trimmed = prefix.trimStart();
@@ -181,20 +256,30 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
     },
   });
 
-  // The registered commands put the aliases into autocomplete. In the TUI the editor rewrites the
-  // text before Pi dispatches it, so these handlers run only where that rewrite does not apply.
-  for (const [alias, entry] of aliases) {
-    pi.registerCommand(alias, {
-      description: entry.description ?? `Alias for /${entry.target}`,
-      handler: async (_args, ctx) => {
-        ctx.ui.notify(`/${alias} is an alias for /${entry.target} and works only in the interactive editor`, "warning");
-      },
-    });
-  }
-
   pi.on("session_start", (_event, ctx) => {
+    const warnings = reloadAliases(activeFiles(ctx));
     for (const warning of warnings) {
       ctx.ui.notify(`pi-command-aliases: ${warning}`, "warning");
+    }
+    const existing = getExistingCommandNames();
+    // Register non-shadowing aliases here so project trust is enforced before autocomplete is built.
+    for (const [alias, entry] of aliases) {
+      if (warnIfShadowing(ctx, alias, existing)) {
+        continue;
+      }
+      if (!registeredAliasCommands.has(alias)) {
+        registeredAliasCommands.add(alias);
+        pi.registerCommand(alias, {
+          description: entry.description ?? `Alias for /${entry.target}`,
+          handler: async (_args, commandCtx) => {
+            const current = aliases.get(alias);
+            const detail = current
+              ? `/${alias} is an alias for /${current.target} and works only in the interactive editor`
+              : `/${alias} is no longer configured`;
+            commandCtx.ui.notify(detail, "warning");
+          },
+        });
+      }
     }
     if (ctx.mode !== "tui") {
       return;
@@ -202,7 +287,10 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
     // Built-in commands such as /thinking and /new are matched inside the editor's submit handler,
     // before any extension event fires. Wrapping that handler is the only place to rewrite them.
     const previous = ctx.ui.getEditorComponent();
-    ctx.ui.setEditorComponent((tui, theme, keybindings) => {
+    if (previous && previous === wrappedEditor) {
+      return;
+    }
+    const wrapped: EditorFactory = (tui, theme, keybindings) => {
       const editor =
         previous?.(tui, theme, keybindings) ?? new CustomEditor(tui, theme, keybindings, { embedWorkingStatus: true });
       let submit: ((text: string) => void) | undefined;
@@ -214,6 +302,8 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
         },
       });
       return editor;
-    });
+    };
+    wrappedEditor = wrapped;
+    ctx.ui.setEditorComponent(wrapped);
   });
 }
