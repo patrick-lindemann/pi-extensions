@@ -53,8 +53,18 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function defaultPaths(cwd = process.cwd()): string[] {
-  return [join(getAgentDir(), "model-aliases.json"), join(cwd, ".pi", "model-aliases.json")];
+/**
+ * Returns the ordered config file paths to read: global first, then project-local when trusted.
+ * @param paths Explicit path(s) override, or undefined for Pi's default locations.
+ * @param cwd Project directory for `.pi/model-aliases.json`.
+ * @param trusted Whether the project is trusted to supply `.pi/model-aliases.json`.
+ */
+export function resolveConfigPaths(paths?: string | readonly string[], cwd?: string, trusted = false): string[] {
+  if (paths !== undefined) {
+    return typeof paths === "string" ? [paths] : [...paths];
+  }
+  const globalPath = join(getAgentDir(), "model-aliases.json");
+  return trusted && cwd ? [globalPath, join(cwd, ".pi", "model-aliases.json")] : [globalPath];
 }
 
 function mergeRawConfigs(files: Record<string, unknown>[]): Record<string, unknown> {
@@ -79,12 +89,14 @@ function mergeRawConfigs(files: Record<string, unknown>[]): Record<string, unkno
 }
 
 /**
- * Reads `model-aliases.json` from Pi's agent directory and merges `.pi/model-aliases.json` if present.
+ * Reads `model-aliases.json` from one or more files and merges them in order.
  *
+ * Defaults to Pi's global `<agent-dir>/model-aliases.json`. Project-local overrides are included
+ * only when passed explicitly (for example via `resolveConfigPaths(undefined, cwd, true)`).
  * A missing file yields `defaultConfig`. Invalid entries and unknown keys are skipped and reported
  * in `warnings`. Aliases without a model are reported by `findGaps`.
  */
-export function loadConfig(paths: string | readonly string[] = defaultPaths()): {
+export function loadConfig(paths: string | readonly string[] = resolveConfigPaths()): {
   config: Config;
   warnings: string[];
 } {

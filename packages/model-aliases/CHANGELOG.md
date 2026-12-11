@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Applied `.pi/model-aliases.json` overrides and project agent files only in trusted sessions instead of reading project config at load time.
+- Preserved the physical provider anchor when selecting `alias/<name>` directly, and used Pi's `defaultProvider` setting (then `providerPresets.default`) on fresh `--model alias/<name>` startups.
+- Routed `direct` requests (such as summarization and extension calls) fresh from the active preset instead of reusing the previous assistant model. Keep the previous model only for continuations and retries.
+- Required Pi 1.0.0 or later as a peer dependency, so project config is never read on a host without project trust.
+- Documented that aliases listed only in `.pi/model-aliases.json` are not available to `pi --model`.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added

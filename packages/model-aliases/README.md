@@ -13,7 +13,7 @@ Define provider-aware model aliases (`alias/fast`, `alias/balanced`, `alias/stro
 - Maps each session provider to a preset through `providerPresets`, with preset inheritance (`extends`) and mixed providers inside one preset.
 - Adds `/model-aliases` to inspect active mappings, list presets, switch presets for the current session, or return to automatic selection (`/model-aliases use auto`).
 - Integrates with [pi-subagents](https://github.com/tintinweb/pi-subagents) through call parameters, agent frontmatter (`alias:`), `defaultAlias`, and an optional system prompt note.
-- Merges project-level `.pi/model-aliases.json` overrides over global `~/.pi/agent/model-aliases.json` settings.
+- Merges project-level `.pi/model-aliases.json` overrides over global `~/.pi/agent/model-aliases.json` settings in trusted projects.
 - Checks configured targets against the model catalog at startup and keeps tool follow-ups and retries on the same model so prompt caches and thinking signatures stay valid.
 
 ## Usage
@@ -31,7 +31,9 @@ Run `/model-aliases` to see the active preset and the resolved model and effort 
 
 Pi saves the applied preset in the session file, so it persists across `/model`, `/reload`, resume, and fork.
 
-Each new user turn resolves its alias from the preset in effect at that moment. Tool follow-ups and retries stay on the model that answered last, so prompt caches and thinking signatures stay valid.
+Each new user turn and each direct request (such as summarization or extension calls) resolves its alias from the preset in effect at that moment. Tool follow-ups and retries stay on the model that answered last, so prompt caches and thinking signatures stay valid.
+
+When you select `alias/<name>` directly with `/model`, preset selection keeps the previous physical provider as its anchor. When you start a fresh session with `--model alias/<name>`, preset selection uses `defaultProvider` from Pi's settings (when it is a physical provider), else `providerPresets.default`, unless you apply a preset with `/model-aliases use <preset>`.
 
 ## Subagents
 
@@ -75,7 +77,7 @@ pi --no-extensions -e npm:@patrick-lindemann/pi-model-aliases
 
 ## Configuration
 
-Create `~/.pi/agent/model-aliases.json` (or `$PI_CODING_AGENT_DIR/model-aliases.json`), then run `/reload`. An optional `.pi/model-aliases.json` in a project merges over the global file: top-level keys override, `providerPresets` merges by provider, and `presets` merges by preset ID and alias key.
+Create `~/.pi/agent/model-aliases.json` (or `$PI_CODING_AGENT_DIR/model-aliases.json`), then run `/reload`. In trusted projects, an optional `.pi/model-aliases.json` merges over the global file: top-level keys override, `providerPresets` merges by provider, and `presets` merges by preset ID and alias key.
 
 Pi skips invalid entries and unknown keys and warns about them at session start. The old `providers` key is no longer read; Pi warns and points you to `presets` and `providerPresets`.
 
@@ -156,6 +158,7 @@ If none of these defines the alias, `onMissingAlias` applies. Pi also warns at s
 - Agent frontmatter `alias:` and `defaultAlias` apply to `Agent` tool calls only, not to workflow `agent()` calls.
 - Pi reads agent files only from `~/.pi/agent/agents/`, `.agents/agents/`, and `.pi/agents/`, not from Pi packages.
 - The `/agents` menu of `pi-subagents` does not display `alias:`.
+- Aliases that only the project's `.pi/model-aliases.json` lists register at session start, after Pi has chosen the startup model. `pi --model alias/<name>` finds only aliases of the global file. A resumed session whose model was such an alias starts on the physical model that answered last; select the alias again with `/model`. A project `aliases` list that leaves out a global alias removes that alias for the session.
 - If the "Scope models" setting in `pi-subagents` is enabled, add the `alias/<name>` models to `enabledModels` in Pi's `settings.json`.
 
 ## Develop

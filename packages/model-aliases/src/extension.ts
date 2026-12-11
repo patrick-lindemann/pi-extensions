@@ -1,13 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
 import {
   type ExtensionAPI,
   type ExtensionContext,
-  getAgentDir,
   isToolCallEventType,
   type ModelRouteRequest,
-  parseFrontmatter,
 } from "@earendil-works/pi-coding-agent";
+import { applyDefaultAlias, loadAgents, type Owner } from "./agents.ts";
 import {
   ALIAS_PROVIDER,
   AUTO,
@@ -17,21 +14,52 @@ import {
   findTarget,
   formatTarget,
   loadConfig,
+  resolveConfigPaths,
   selectPreset,
 } from "./config.ts";
 
 const PRESET_ENTRY = "model-aliases-preset";
 const PROMPT_SECTION = "model-aliases";
 const OWNER_KEY = Symbol.for("pi-model-aliases:owner");
+const VIRTUAL_MODEL_API = "pi-virtual";
 
-type Agent = { alias?: string; model?: string; enabled: boolean; path: string };
-type Owner = { presetInEffect: () => ReturnType<typeof selectPreset> };
+function isVirtualModel(model: { api?: string; provider?: string } | undefined): boolean {
+  return model !== undefined && (model.api === VIRTUAL_MODEL_API || model.provider === ALIAS_PROVIDER);
+}
+
+/** Finds the latest physical provider recorded on the current branch before or beneath virtual selections. */
+function findBranchAnchorProvider(ctx: ExtensionContext): string | undefined {
+  const branch = ctx.sessionManager.getBranch();
+  for (let index = branch.length - 1; index >= 0; index -= 1) {
+    const entry = branch[index];
+    if (entry.type === "model_change" && entry.provider !== ALIAS_PROVIDER) {
+      const model = ctx.modelRegistry.find(entry.provider, entry.modelId);
+      if (!model || !isVirtualModel(model)) {
+        return entry.provider;
+      }
+    }
+  }
+  for (let index = branch.length - 1; index >= 0; index -= 1) {
+    const entry = branch[index];
+    if (
+      entry.type === "message" &&
+      entry.message.role === "assistant" &&
+      entry.message.stopReason !== "error" &&
+      entry.message.stopReason !== "aborted" &&
+      !isVirtualModel(entry.message)
+    ) {
+      return entry.message.provider;
+    }
+  }
+  return undefined;
+}
 
 /**
  * Returns the model and effort for one request to `alias/<alias>` from the preset in effect, its
  * parents or the default preset. When none sets the alias, or no preset applies, the request runs on
- * the session's model and the user gets a warning. Tool follow-ups and retries stay on the
- * model that answered last, so that prompt caches and thinking signatures stay valid.
+ * the session's model and the user gets a warning. Tool follow-ups (`continuation`) and retries
+ * (`retry`) stay on the model that answered or failed last, so that prompt caches and thinking
+ * signatures stay valid. User turns and `direct` requests always route fresh from the preset.
  */
 export async function routeAlias(
   config: Config,
@@ -39,23 +67,31 @@ export async function routeAlias(
   alias: string,
   request: ModelRouteRequest,
   ctx: ExtensionContext,
+  anchorProvider?: string,
 ) {
-  const sticky = request.reason === "user" ? undefined : (request.failed ?? request.previous);
+  const sticky =
+    request.reason === "retry"
+      ? (request.failed ?? request.previous)
+      : request.reason === "continuation"
+        ? request.previous
+        : undefined;
   if (sticky) {
     return { model: sticky.model, thinkingLevel: sticky.thinkingLevel ?? request.thinkingLevel };
   }
-  const provider = ctx.model?.provider;
+  const provider = ctx.model && !isVirtualModel(ctx.model) ? ctx.model.provider : anchorProvider;
   const selected = selectPreset(config, applied, provider);
   const target = selected && findTarget(config, selected.id, alias);
   if (!target) {
     const current = ctx.model;
     const reason = selected
       ? `preset ${selected.id}, its parents and the default preset have no model for alias "${alias}"`
-      : `no preset applies to provider "${provider}"`;
+      : provider
+        ? `no preset applies to provider "${provider}"`
+        : "no preset applies and no default preset is configured";
     if (config.onMissingAlias === "error") {
       throw new Error(`pi-model-aliases: ${reason}.`);
     }
-    if (!current || current.api === "virtual" || current.provider === ALIAS_PROVIDER) {
+    if (!current || isVirtualModel(current)) {
       throw new Error(`pi-model-aliases: ${reason}, and the session's model cannot stand in.`);
     }
     ctx.ui.notify(`pi-model-aliases: ${reason}, so the request uses the session's model`, "warning");
@@ -77,87 +113,18 @@ export async function routeAlias(
 }
 
 /**
- * Reads the agent files that pi-subagents loads from directories, with its naming rules: the
- * frontmatter `name:`, else the file name, and no file whose name holds ":". A later folder
- * overrides an earlier one. Agents from Pi packages are not read.
- */
-function loadAgents(cwd: string): Map<string, Agent> {
-  const agents = new Map<string, Agent>();
-  for (const dir of [join(getAgentDir(), "agents"), join(cwd, ".agents", "agents"), join(cwd, ".pi", "agents")]) {
-    let files: string[];
-    try {
-      files = readdirSync(dir).filter((file) => file.endsWith(".md"));
-    } catch {
-      continue;
-    }
-    for (const file of files) {
-      const path = join(dir, file);
-      let frontmatter: Record<string, unknown>;
-      try {
-        const content = readFileSync(path, "utf8");
-        frontmatter = parseFrontmatter<Record<string, unknown>>(content.replace(/^\uFEFF/, "")).frontmatter;
-      } catch {
-        continue;
-      }
-      const declared = typeof frontmatter.name === "string" ? frontmatter.name.trim() : "";
-      const name = declared || basename(file, ".md");
-      if (name.includes(":")) {
-        continue;
-      }
-      agents.set(name, {
-        alias: typeof frontmatter.alias === "string" ? frontmatter.alias : undefined,
-        model: typeof frontmatter.model === "string" ? frontmatter.model : undefined,
-        enabled: frontmatter.enabled !== false,
-        path,
-      });
-    }
-  }
-  return agents;
-}
-
-/** Finds an enabled agent by exact name, else by a case-insensitive name that matches one agent only. */
-function findAgent(agents: Map<string, Agent>, type: string): Agent | undefined {
-  const matches = [...agents].filter(([name]) => name.toLowerCase() === type.toLowerCase());
-  const agent = agents.get(type) ?? (matches.length === 1 ? matches[0][1] : undefined);
-  return agent?.enabled ? agent : undefined;
-}
-
-/**
- * Sets `model` on an `Agent` tool call that names none: `alias/<alias>` from the agent file's `alias:`,
- * else `alias/<defaultAlias>`. Leaves the call alone when no preset is in effect or when the agent
- * file sets `model:`, which pi-subagents ranks above the call.
- */
-function applyDefaultAlias(
-  input: { subagent_type?: string; model?: string },
-  config: Config,
-  owner: Owner | undefined,
-  cwd: string,
-): void {
-  if (input.model?.trim() || owner?.presetInEffect() === undefined) {
-    return;
-  }
-  const agent = findAgent(loadAgents(cwd), input.subagent_type?.trim() ?? "");
-  if (agent?.model !== undefined) {
-    return;
-  }
-  const alias = agent?.alias !== undefined && config.aliases.includes(agent.alias) ? agent.alias : config.defaultAlias;
-  if (alias !== undefined) {
-    input.model = `${ALIAS_PROVIDER}/${alias}`;
-  }
-}
-
-/**
  * Registers the aliases as virtual models, the `/model-aliases` command and the hooks that give
- * subagents an alias and tell the main session about the aliases. Reads `model-aliases.json` from
- * Pi's agent directory once, when the extension loads.
+ * subagents an alias and tell the main session about the aliases. Reads global `model-aliases.json`
+ * at load time and merges project-local `.pi/model-aliases.json` on `session_start` only when the
+ * project is trusted.
  */
 export function registerExtension(pi: ExtensionAPI, paths?: string | readonly string[]): void {
-  const { config, warnings } = loadConfig(paths);
+  let { config, warnings } = loadConfig(resolveConfigPaths(paths));
   const global = globalThis as { [OWNER_KEY]?: Owner };
 
   pi.on("tool_call", (event, ctx) => {
     if (isToolCallEventType<"Agent", { subagent_type?: string; model?: string }>("Agent", event)) {
-      applyDefaultAlias(event.input, config, global[OWNER_KEY], ctx.cwd);
+      applyDefaultAlias(event.input, global[OWNER_KEY], ctx.cwd, ctx.isProjectTrusted());
     }
   });
 
@@ -169,32 +136,73 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
   }
   let applied: string | undefined;
   let session: ExtensionContext | undefined;
-  global[OWNER_KEY] = { presetInEffect: () => selectPreset(config, applied, session?.model?.provider) };
+  let anchorProvider: string | undefined;
+  const registeredAliases = new Set<string>();
 
-  for (const alias of config.aliases) {
-    pi.registerVirtualModel({
-      provider: ALIAS_PROVIDER,
-      id: alias,
-      name: `Alias ${alias}`,
-      thinkingLevels: EFFORTS,
-      route: (request, ctx) => routeAlias(config, applied, alias, request, ctx),
-    });
+  // The anchor is the physical provider that picks the preset while an alias is the selected model.
+  // It follows the session's physical model, else the last one seen or recorded on the branch, else
+  // Pi's `defaultProvider` setting, which covers a fresh `--model alias/<name>` start.
+  function resolveAnchorProvider(ctx: ExtensionContext | undefined = session): string | undefined {
+    if (ctx?.model && !isVirtualModel(ctx.model)) {
+      return ctx.model.provider;
+    }
+    const provider =
+      anchorProvider ?? (ctx ? findBranchAnchorProvider(ctx) : undefined) ?? pi.getSettings().defaultProvider;
+    return typeof provider === "string" && provider.trim() !== "" && provider !== ALIAS_PROVIDER
+      ? provider.trim()
+      : undefined;
   }
+
+  function syncVirtualModels(aliases: readonly string[]): void {
+    const wanted = new Set(aliases);
+    for (const existing of [...registeredAliases]) {
+      if (!wanted.has(existing)) {
+        pi.unregisterVirtualModel(ALIAS_PROVIDER, existing);
+        registeredAliases.delete(existing);
+      }
+    }
+    for (const alias of aliases) {
+      if (registeredAliases.has(alias)) {
+        continue;
+      }
+      pi.registerVirtualModel({
+        provider: ALIAS_PROVIDER,
+        id: alias,
+        name: `Alias ${alias}`,
+        thinkingLevels: EFFORTS,
+        route: (request, ctx) => routeAlias(config, applied, alias, request, ctx, resolveAnchorProvider(ctx)),
+      });
+      registeredAliases.add(alias);
+    }
+  }
+
+  global[OWNER_KEY] = {
+    getConfig: () => config,
+    presetInEffect: () => selectPreset(config, applied, resolveAnchorProvider()),
+  };
+
+  syncVirtualModels(config.aliases);
 
   const SUBCOMMANDS = ["show", "list", "use"] as const;
 
   function showActivePreset(ctx: ExtensionContext): void {
-    const provider = ctx.model?.provider;
+    const provider = resolveAnchorProvider(ctx);
     const selected = selectPreset(config, applied, provider);
     if (!selected) {
-      ctx.ui.notify(`No preset for provider "${provider}". Presets: ${[...config.presets.keys()].join(", ")}`, "info");
+      const detail = provider ? `No preset for provider "${provider}".` : "No preset applies.";
+      ctx.ui.notify(`${detail} Presets: ${[...config.presets.keys()].join(", ")}`, "info");
       return;
     }
     const lines = config.aliases.map((alias) => {
       const target = findTarget(config, selected.id, alias);
       return `  ${alias}: ${target ? formatTarget(target) : "session's model (no preset sets this alias)"}`;
     });
-    const source = applied === undefined ? `default for ${provider}` : "applied";
+    const source =
+      applied !== undefined
+        ? "applied"
+        : provider && config.providerPresets.has(provider)
+          ? `default for ${provider}`
+          : "default";
     ctx.ui.notify([`Preset ${selected.id} (${source})`, ...lines].join("\n"), "info");
   }
 
@@ -203,7 +211,7 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
       ctx.ui.notify("No presets configured.", "info");
       return;
     }
-    const selected = selectPreset(config, applied, ctx.model?.provider);
+    const selected = selectPreset(config, applied, resolveAnchorProvider(ctx));
     const lines = [...config.presets.keys()].map((id) => {
       const marker = selected?.id === id ? " (active)" : "";
       const summary = config.aliases
@@ -274,13 +282,29 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
     if (stored !== undefined && applied === undefined) {
       ctx.ui.notify(`pi-model-aliases: preset "${stored}" of this session no longer exists`, "warning");
     }
+    anchorProvider = ctx.model && !isVirtualModel(ctx.model) ? ctx.model.provider : findBranchAnchorProvider(ctx);
   };
+
+  pi.on("model_select", (event) => {
+    if (event.model && !isVirtualModel(event.model)) {
+      anchorProvider = event.model.provider;
+    } else if (event.previousModel && !isVirtualModel(event.previousModel)) {
+      anchorProvider = event.previousModel.provider;
+    }
+  });
 
   pi.on("session_start", (_event, ctx) => {
     session = ctx;
+    const trusted = ctx.isProjectTrusted();
+    if (paths === undefined) {
+      const loaded = loadConfig(resolveConfigPaths(undefined, ctx.cwd, trusted));
+      config = loaded.config;
+      warnings = loaded.warnings;
+      syncVirtualModels(config.aliases);
+    }
     restore(ctx);
     const problems = [...warnings];
-    for (const [name, agent] of loadAgents(ctx.cwd)) {
+    for (const [name, agent] of loadAgents(ctx.cwd, trusted)) {
       if (agent.alias !== undefined && !config.aliases.includes(agent.alias)) {
         const fallback = config.defaultAlias ? `, so it uses ${config.defaultAlias}` : "";
         problems.push(`agent ${name} (${agent.path}): alias "${agent.alias}" is not one of the aliases${fallback}`);
@@ -319,7 +343,7 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
 
   pi.on("before_agent_start", (event, ctx) => {
     const sections = event.systemPromptOptions.sections;
-    const selected = selectPreset(config, applied, ctx.model?.provider);
+    const selected = selectPreset(config, applied, resolveAnchorProvider(ctx));
     if (!selected || config.prompt === false) {
       delete sections[PROMPT_SECTION];
       return;
@@ -348,9 +372,10 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
 
   pi.on("session_shutdown", () => {
     // An alias that a reload removes would otherwise stay registered with this instance's stale context.
-    for (const alias of config.aliases) {
+    for (const alias of registeredAliases) {
       pi.unregisterVirtualModel(ALIAS_PROVIDER, alias);
     }
+    registeredAliases.clear();
     delete global[OWNER_KEY];
   });
 }
