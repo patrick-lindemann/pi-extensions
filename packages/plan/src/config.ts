@@ -40,10 +40,15 @@ export interface RulesConfig {
   prompt: string | null;
 }
 
+/** Keyboard shortcuts for plan mode. */
+export interface ShortcutsConfig {
+  /** Keyboard shortcut to toggle plan mode in pi keybinding syntax, or false to disable it. */
+  toggle: string | false;
+}
+
 /** Settings of `plan.json`, with defaults for every missing or invalid value. */
 export interface Config {
-  /** Keyboard shortcut in pi keybinding syntax, or false to disable the shortcut. */
-  shortcut: string | false;
+  shortcuts: ShortcutsConfig;
   /** Mode of a session that has no stored mode. */
   defaultMode: "build" | "plan";
   sandbox: SandboxConfig;
@@ -57,7 +62,9 @@ const defaultDisplay: Exclude<DisplayConfig, false> = {
 };
 
 export const defaultConfig: Config = {
-  shortcut: "ctrl+shift+m",
+  shortcuts: {
+    toggle: "ctrl+shift+m",
+  },
   defaultMode: "build",
   sandbox: {
     enabled: true,
@@ -72,19 +79,30 @@ export const defaultConfig: Config = {
   display: defaultDisplay,
 };
 
+/** Options for parsing one configuration layer. */
+export interface ParseConfigOptions {
+  /** Skip `sandbox` settings and warn when the layer defines `sandbox`. */
+  ignoreSandbox?: boolean;
+}
+
+/** One configuration file layer passed to `loadConfig`. */
+export type ConfigSource = string | ({ path: string } & ParseConfigOptions);
+
 /**
  * Reads optional configuration files synchronously and merges them in order.
  * Missing files (`ENOENT`) are skipped without warnings.
- * @param paths Paths to JSON files, from lowest to highest precedence. Defaults to `<agent-dir>/plan.json`.
+ * @param paths Paths or layer descriptors for JSON files, from lowest to highest precedence. Defaults to `<agent-dir>/plan.json`.
  * @returns Validated settings and one warning for each unreadable, invalid, or unknown entry.
  */
-export function loadConfig(paths: readonly string[] = [join(getAgentDir(), "plan.json")]): {
+export function loadConfig(paths: readonly ConfigSource[] = [join(getAgentDir(), "plan.json")]): {
   config: Config;
   warnings: string[];
 } {
   let config = defaultConfig;
   const warnings: string[] = [];
-  for (const path of paths) {
+  for (const source of paths) {
+    const path = typeof source === "string" ? source : source.path;
+    const options: ParseConfigOptions = typeof source === "string" ? {} : { ignoreSandbox: source.ignoreSandbox };
     let text: string;
     try {
       text = readFileSync(path, "utf8");
@@ -102,7 +120,7 @@ export function loadConfig(paths: readonly string[] = [join(getAgentDir(), "plan
       warnings.push(`${path} is not valid JSON.`);
       continue;
     }
-    const parsed = parseConfig(value, config);
+    const parsed = parseConfig(value, config, options);
     config = parsed.config;
     warnings.push(...parsed.warnings);
   }
@@ -113,9 +131,14 @@ export function loadConfig(paths: readonly string[] = [join(getAgentDir(), "plan
  * Validates parsed configuration JSON and merges it over `base`.
  * @param value Parsed JSON value.
  * @param base Fallback settings for omitted or invalid fields. Defaults to `defaultConfig`.
+ * @param options Layer-specific parsing options.
  * @returns Validated settings and warnings for any invalid or unknown keys.
  */
-export function parseConfig(value: unknown, base: Config = defaultConfig): { config: Config; warnings: string[] } {
+export function parseConfig(
+  value: unknown,
+  base: Config = defaultConfig,
+  options: ParseConfigOptions = {},
+): { config: Config; warnings: string[] } {
   const warnings: string[] = [];
   const source = _readRecord(value, "The configuration", warnings);
   if (!source) {
@@ -123,14 +146,31 @@ export function parseConfig(value: unknown, base: Config = defaultConfig): { con
   }
   _warnUnknown(
     source,
-    ["$schema", "shortcut", "defaultMode", "sandbox", "rules", "display"],
+    ["$schema", "shortcuts", "defaultMode", "sandbox", "rules", "display"],
     "the configuration",
     warnings,
   );
 
-  const sandbox = _readRecord(source.sandbox, "`sandbox`", warnings);
-  if (sandbox) {
-    _warnUnknown(sandbox, ["enabled", "allowNetwork", "writable"], "`sandbox`", warnings);
+  const shortcuts = _readRecord(source.shortcuts, "`shortcuts`", warnings);
+  if (shortcuts) {
+    _warnUnknown(shortcuts, ["toggle"], "`shortcuts`", warnings);
+  }
+
+  let sandboxConfig = base.sandbox;
+  if (options.ignoreSandbox) {
+    if (source.sandbox !== undefined) {
+      warnings.push("`sandbox` in the project's .pi/plan.json is ignored; set it in the global plan.json.");
+    }
+  } else {
+    const sandbox = _readRecord(source.sandbox, "`sandbox`", warnings);
+    if (sandbox) {
+      _warnUnknown(sandbox, ["enabled", "allowNetwork", "writable"], "`sandbox`", warnings);
+    }
+    sandboxConfig = {
+      enabled: _readBoolean(sandbox?.enabled, base.sandbox.enabled, "`sandbox.enabled`", warnings),
+      allowNetwork: _readBoolean(sandbox?.allowNetwork, base.sandbox.allowNetwork, "`sandbox.allowNetwork`", warnings),
+      writable: _readStrings(sandbox?.writable, base.sandbox.writable, "`sandbox.writable`", warnings),
+    };
   }
 
   const rules = _readRecord(source.rules, "`rules`", warnings);
@@ -139,13 +179,11 @@ export function parseConfig(value: unknown, base: Config = defaultConfig): { con
   }
 
   const config: Config = {
-    shortcut: _readShortcut(source.shortcut, base.shortcut, warnings),
-    defaultMode: _readDefaultMode(source.defaultMode, base.defaultMode, warnings),
-    sandbox: {
-      enabled: _readBoolean(sandbox?.enabled, base.sandbox.enabled, "`sandbox.enabled`", warnings),
-      allowNetwork: _readBoolean(sandbox?.allowNetwork, base.sandbox.allowNetwork, "`sandbox.allowNetwork`", warnings),
-      writable: _readStrings(sandbox?.writable, base.sandbox.writable, "`sandbox.writable`", warnings),
+    shortcuts: {
+      toggle: _readShortcut(shortcuts?.toggle, base.shortcuts.toggle, "`shortcuts.toggle`", warnings),
     },
+    defaultMode: _readDefaultMode(source.defaultMode, base.defaultMode, warnings),
+    sandbox: sandboxConfig,
     rules: {
       blockedTools: _readStrings(rules?.blockedTools, base.rules.blockedTools, "`rules.blockedTools`", warnings),
       blockedCommands: _readStrings(
@@ -258,7 +296,7 @@ function _readStrings(value: unknown, fallback: string[], where: string, warning
   });
 }
 
-function _readShortcut(value: unknown, fallback: string | false, warnings: string[]): string | false {
+function _readShortcut(value: unknown, fallback: string | false, where: string, warnings: string[]): string | false {
   if (value === undefined) {
     return fallback;
   }
@@ -268,7 +306,7 @@ function _readShortcut(value: unknown, fallback: string | false, warnings: strin
   if (typeof value === "string" && value.trim() !== "") {
     return value.trim();
   }
-  warnings.push("`shortcut` must be a non-empty string or false.");
+  warnings.push(`${where} must be a non-empty string or false.`);
   return fallback;
 }
 

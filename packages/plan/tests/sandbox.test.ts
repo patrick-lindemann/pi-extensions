@@ -4,20 +4,43 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync }
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { detectSandbox, isWritablePath, wrapCommand, writableRoots } from "../src/sandbox.ts";
+import { pathToFileURL } from "node:url";
+import { detectSandbox, isWritablePath, resolveToolPath, wrapCommand, writableRoots } from "../src/sandbox.ts";
 
-test("isWritablePath resolves relative paths, dot segments, new files, and symbolic links", () => {
+test("isWritablePath resolves relative paths, dot segments, new files, symbolic links, and Pi path normalizations", () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-plan-root-")));
   const outside = realpathSync(mkdtempSync(join(tmpdir(), "pi-plan-out-")));
   try {
     mkdirSync(join(root, "sub"));
+    mkdirSync(join(outside, "sub"));
     symlinkSync(outside, join(root, "link"));
+    symlinkSync(join(outside, "sub"), join(root, "sub", "dir-link"));
+    symlinkSync("../escaped.txt", join(outside, "sub", "rel-dangling"));
+    symlinkSync(join(outside, "dangling.txt"), join(root, "dangling"));
+    symlinkSync(join(root, "loop-b"), join(root, "loop-a"));
+    symlinkSync(join(root, "loop-a"), join(root, "loop-b"));
     assert.equal(isWritablePath("sub/new.md", root, [root]), true);
     assert.equal(isWritablePath(join(root, "a", "b", "new.md"), "/", [root]), true);
     assert.equal(isWritablePath(root, "/", [root]), true);
     assert.equal(isWritablePath("../x.md", root, [root]), false);
     assert.equal(isWritablePath(`${root}-other/x.md`, "/", [root]), false);
     assert.equal(isWritablePath("link/x.md", root, [root]), false);
+    // Dangling symlinks and symlink cycles inside a writable root must not escape or pass.
+    assert.equal(isWritablePath("dangling", root, [root]), false);
+    assert.equal(isWritablePath("sub/dir-link/rel-dangling", root, [root]), false);
+    assert.equal(isWritablePath("loop-a", root, [root]), false);
+    // Pi's write/edit tools strip leading `@`, expand `~`, convert `file://`, and normalize Unicode spaces.
+    assert.equal(isWritablePath(`@${join(outside, "x.md")}`, root, [root]), false);
+    assert.equal(isWritablePath(`@${join(root, "sub/ok.md")}`, outside, [root]), true);
+    assert.equal(isWritablePath("~/outside-plan-test.md", root, [root]), false);
+    assert.equal(isWritablePath("@~/outside-plan-test.md", root, [root]), false);
+    assert.equal(isWritablePath(pathToFileURL(join(outside, "x.md")).href, root, [root]), false);
+    assert.equal(isWritablePath(`@${pathToFileURL(join(outside, "x.md")).href}`, root, [root]), false);
+    assert.equal(isWritablePath(pathToFileURL(join(root, "sub/ok.md")).href, outside, [root]), true);
+    assert.equal(isWritablePath("file://invalid-host/path", root, [root]), false);
+    assert.equal(isWritablePath("", root, [root]), false);
+    assert.equal(isWritablePath("sub\0bad", root, [root]), false);
+    assert.equal(resolveToolPath("a\u00A0b.txt", root), join(root, "a b.txt"));
   } finally {
     rmSync(root, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });

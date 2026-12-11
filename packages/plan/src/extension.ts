@@ -1,11 +1,21 @@
 import { join } from "node:path";
-import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
+import {
+  type BashOperations,
+  createBashToolDefinition,
+  type ExtensionAPI,
+  type ExtensionContext,
+  getAgentDir,
+} from "@earendil-works/pi-coding-agent";
 import type { KeyId } from "@earendil-works/pi-tui";
 import { formatStatus, loadConfig } from "./config.ts";
 import { detectSandbox, isWritablePath, type SandboxKind, wrapCommand, writableRoots } from "./sandbox.ts";
 
 const ENTRY_TYPE = "plan-mode";
 const FILE_TOOLS = new Set(["write", "edit"]);
+const NO_SANDBOX_REASON =
+  "bash requires an OS sandbox (macOS sandbox-exec or Linux bwrap), and none is available. Set sandbox.enabled to false in plan.json to allow unsandboxed bash";
+const POWERSHELL_REASON =
+  "powershell cannot run in the OS sandbox. Set sandbox.enabled to false in plan.json to allow unsandboxed powershell";
 
 /** Dependencies that tests replace. */
 export interface ExtensionOptions {
@@ -13,6 +23,8 @@ export interface ExtensionOptions {
   configPath?: string;
   /** Finds the OS sandbox. Defaults to `detectSandbox`. */
   detectSandbox?: () => SandboxKind | undefined;
+  /** Custom bash operations for tests. Defaults to pi's local shell backend. */
+  bashOperations?: BashOperations;
 }
 
 /**
@@ -25,6 +37,7 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
   const globalConfigPath = options.configPath ?? join(getAgentDir(), "plan.json");
   let config = loadConfig([globalConfigPath]).config;
   let plan = false;
+  let fallbackPlan = false;
   let warned = false;
   let roots: string[] = [];
   let detected: { kind: SandboxKind | undefined } | undefined;
@@ -44,7 +57,7 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
     }
     warned = true;
     ctx.ui.notify(
-      "Plan mode: no OS sandbox found (macOS sandbox-exec or Linux bwrap). Only the instructions keep bash from changing files.",
+      "Plan mode: no OS sandbox found (macOS sandbox-exec or Linux bwrap). Bash is blocked in plan mode. Set sandbox.enabled to false in plan.json to allow unsandboxed bash.",
       "warning",
     );
   }
@@ -91,16 +104,49 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
       }
     },
   });
-  if (config.shortcut !== false) {
-    pi.registerShortcut(config.shortcut as KeyId, {
+  if (config.shortcuts.toggle !== false) {
+    pi.registerShortcut(config.shortcuts.toggle as KeyId, {
       description: "Toggle plan mode",
       handler: async (ctx) => setMode(ctx, !plan),
     });
   }
 
+  // Wrapping in spawnHook ensures `shellCommandPrefix` from Pi settings also runs inside the sandbox.
+  const baseBash = createBashToolDefinition(process.cwd());
+  pi.registerTool({
+    ...baseBash,
+    defaultActive: false,
+    execute: async (toolCallId, params, signal, onUpdate, ctx) => {
+      const settings = pi.getSettings();
+      const delegate = createBashToolDefinition(ctx.cwd, {
+        operations: options.bashOperations,
+        commandPrefix: settings.shellCommandPrefix,
+        shellPath: settings.shellPath,
+        spawnHook: (spawn) => {
+          if (!plan || !config.sandbox.enabled) {
+            return spawn;
+          }
+          const sandbox = getSandbox();
+          if (!sandbox) {
+            throw new Error(_blockReason(NO_SANDBOX_REASON));
+          }
+          return {
+            ...spawn,
+            command: wrapCommand(sandbox, spawn.command, roots, config.sandbox.allowNetwork),
+          };
+        },
+      });
+      return delegate.execute(toolCallId, params, signal, onUpdate, ctx);
+    },
+  });
+
   pi.on("session_start", async (_event, ctx) => {
-    const paths = ctx.isProjectTrusted() ? [globalConfigPath, join(ctx.cwd, ".pi", "plan.json")] : [globalConfigPath];
-    const loaded = loadConfig(paths);
+    // A cloned repository must not weaken the write sandbox, so `.pi/plan.json` ignores `sandbox`.
+    const loaded = loadConfig(
+      ctx.isProjectTrusted()
+        ? [globalConfigPath, { path: join(ctx.cwd, ".pi", "plan.json"), ignoreSandbox: true }]
+        : [globalConfigPath],
+    );
     config = loaded.config;
     if (ctx.hasUI) {
       for (const warning of loaded.warnings) {
@@ -108,13 +154,15 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
       }
     }
     roots = writableRoots(config.sandbox.writable, ctx.cwd);
-    plan = pi.getFlag("plan") === true || (_readBranchMode(ctx) ?? config.defaultMode === "plan");
+    const planFlag = pi.getFlag("plan") === true;
+    fallbackPlan = planFlag || config.defaultMode === "plan";
+    plan = planFlag ? true : (_readBranchMode(ctx) ?? fallbackPlan);
     showStatus(ctx);
     warnIfUnsandboxed(ctx);
   });
 
   pi.on("session_tree", async (_event, ctx) => {
-    plan = _readBranchMode(ctx) ?? config.defaultMode === "plan";
+    plan = _readBranchMode(ctx) ?? fallbackPlan;
     showStatus(ctx);
     warnIfUnsandboxed(ctx);
   });
@@ -126,7 +174,7 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
       sections["plan-mode"] =
         config.rules.prompt !== null
           ? config.rules.prompt.replaceAll("{writable}", roots.join(", "))
-          : _planPrompt(getSandbox(), roots);
+          : _planPrompt(getSandbox(), roots, config.sandbox.enabled);
     } else {
       delete sections["plan-mode"];
     }
@@ -140,52 +188,66 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
     if (blockedTools.includes(event.toolName)) {
       return _block(`the ${event.toolName} tool is blocked`);
     }
-    if (event.toolName === "bash" && typeof event.input.command === "string") {
+    if (event.toolName === "powershell" && config.sandbox.enabled) {
+      return _block(POWERSHELL_REASON);
+    }
+    if (event.toolName === "bash" || event.toolName === "powershell") {
+      if (typeof event.input.command !== "string") {
+        return _block(`the ${event.toolName} command could not be verified`);
+      }
       const command = event.input.command;
       const match = blockedCommands.find((text) => command.includes(text));
       if (match) {
         return _block(`commands that contain "${match}" are blocked`);
       }
-      const sandbox = getSandbox();
-      if (sandbox) {
-        // Pi runs a copy of the arguments, so the transcript keeps the command the model wrote.
-        event.input.command = wrapCommand(sandbox, command, roots, config.sandbox.allowNetwork);
+      if (event.toolName === "bash" && config.sandbox.enabled && !getSandbox()) {
+        return _block(NO_SANDBOX_REASON);
       }
       return;
     }
-    if (
-      FILE_TOOLS.has(event.toolName) &&
-      !isWritablePath(String((event.input as { path?: unknown }).path ?? ""), ctx.cwd, roots)
-    ) {
-      return _block(`${event.toolName} works only in these directories: ${roots.join(", ")}`);
+    if (FILE_TOOLS.has(event.toolName)) {
+      const path = (event.input as { path?: unknown }).path;
+      if (typeof path !== "string" || !isWritablePath(path, ctx.cwd, roots)) {
+        return _block(`${event.toolName} works only in these directories: ${roots.join(", ")}`);
+      }
     }
   });
 }
 
-function _block(detail: string): { block: true; reason: string } {
-  return {
-    block: true,
-    reason: `Plan mode is on: ${detail}. Propose the change and wait for the user to switch to build mode.`,
-  };
+function _blockReason(detail: string): string {
+  return `Plan mode is on: ${detail}. Propose the change and wait for the user to switch to build mode.`;
 }
 
-function _planPrompt(sandbox: SandboxKind | undefined, roots: string[]): string {
+function _block(detail: string): { block: true; reason: string } {
+  return { block: true, reason: _blockReason(detail) };
+}
+
+function _planPrompt(sandbox: SandboxKind | undefined, roots: string[], sandboxEnabled: boolean): string {
+  const dirs = roots.join(", ");
+  const canRunCommands = sandbox !== undefined || !sandboxEnabled;
+  let shellLine: string;
+  if (sandbox) {
+    shellLine =
+      "Bash runs in an OS sandbox that blocks writes outside these directories. " +
+      "If a command fails with `Operation not permitted` or `Read-only file system`, it tried to write elsewhere. " +
+      "Do not try to work around this.";
+  } else if (sandboxEnabled) {
+    shellLine = "Bash is blocked because no OS sandbox is available. Do not try to run bash commands.";
+  } else {
+    shellLine = "Bash is not sandboxed. Do not run commands that change files outside these directories.";
+  }
   const lines = [
     "Plan mode is on. Explore, ask questions and propose a plan. " +
       "Do not change the user's files, data or other state. " +
       "Make changes only after the user switches back to build mode.",
-    "You can read files, run bash commands and run scripts. " +
-      `Put scratch files and scripts only in these directories: ${roots.join(", ")}.`,
+    canRunCommands
+      ? `You can read files, run bash commands and run scripts. Put scratch files and scripts only in these directories: ${dirs}.`
+      : `You can read files, search the codebase and put scratch files only in these directories: ${dirs}.`,
     "The write and edit tools work only in these directories.",
+    shellLine,
   ];
-  if (sandbox) {
-    lines.push(
-      "Bash runs in an OS sandbox that blocks writes outside these directories. " +
-        "If a command fails with `Operation not permitted` or `Read-only file system`, it tried to write elsewhere. " +
-        "Do not try to work around this.",
-    );
-  } else {
-    lines.push("Bash is not sandboxed. Do not run commands that change files outside these directories.");
+  if (sandboxEnabled) {
+    lines.push("The powershell tool is blocked because it cannot run in the OS sandbox.");
   }
   return lines.join("\n");
 }

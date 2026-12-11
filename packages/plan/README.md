@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/npm/l/%40patrick-lindemann%2Fpi-plan)](https://github.com/patrick-lindemann/pi-extensions/blob/main/LICENSE)
 [![CI](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml/badge.svg)](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml)
 
-Plan mode for [Pi](https://pi.dev). Switch between `build` mode (full access) and `plan` mode (read-only exploration without permission prompts), backed by an OS write sandbox.
+Plan mode for [Pi](https://pi.dev). Switch between `build` mode (full access) and `plan` mode (exploration without permission prompts), backed by an OS sandbox that blocks writes outside scratch directories. Reads and network access stay open.
 
 ## Features
 
@@ -36,10 +36,10 @@ In `plan` mode, the agent can read files, run bash commands, and run scripts. It
 
 - Pi adds a `plan-mode` section to the system prompt telling the agent not to modify project files.
 - `write` and `edit` calls targeting paths outside the writable directories are blocked with a reason.
-- `bash` commands run inside an OS sandbox when one is available, blocking writes from scripts and child processes:
+- `bash` commands (including `shellCommandPrefix` from Pi settings) run inside an OS sandbox when one is available, blocking writes from scripts and child processes:
   - macOS: `sandbox-exec` (built into macOS).
   - Linux: [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`), if installed and allowed to create user namespaces (for example `sudo apt install bubblewrap`).
-  - Windows, and Linux without working `bwrap`: no OS sandbox. Only the system prompt keeps bash from modifying files, and Pi shows a warning when plan mode activates. Set `sandbox.enabled` to `false` to disable both the sandbox and the warning.
+  - Windows, and Linux without working `bwrap`: no OS sandbox. Plan mode blocks `bash` and shows a warning when `sandbox.enabled` is `true`. Set `sandbox.enabled` to `false` to allow unsandboxed `bash` and suppress the warning.
 
 ## Install
 
@@ -55,16 +55,18 @@ pi --no-extensions -e npm:@patrick-lindemann/pi-plan
 
 ## Configuration
 
-Create `~/.pi/agent/plan.json` (or `$PI_CODING_AGENT_DIR/plan.json`). Trusted projects can override it with `<cwd>/.pi/plan.json` (objects merge key-by-key; arrays replace). All keys are optional. Invalid values fall back to their defaults, and unknown keys (other than `$schema`) produce a warning at session start.
+Create `~/.pi/agent/plan.json` (or `$PI_CODING_AGENT_DIR/plan.json`). Trusted projects can override it with `<cwd>/.pi/plan.json` (objects merge key-by-key; arrays replace), except `sandbox`, which only the global file sets. All keys are optional. Invalid values fall back to their defaults, and unknown keys (other than `$schema`) produce a warning at session start.
 
-`pi-plan` reloads `plan.json` on every new session. Run `/reload` to apply changes in the current session. `shortcut` is read once from the global `plan.json` at load time, so changing it always requires `/reload`.
+`pi-plan` reloads `plan.json` on every new session. Run `/reload` to apply changes in the current session. `shortcuts` is read once from the global `plan.json` at load time, so changing it always requires `/reload`.
 
 <details>
 <summary>Full config example</summary>
 
 ```json
 {
-  "shortcut": "ctrl+shift+m",
+  "shortcuts": {
+    "toggle": "ctrl+shift+m"
+  },
   "defaultMode": "build",
   "sandbox": {
     "enabled": true,
@@ -89,7 +91,7 @@ Create `~/.pi/agent/plan.json` (or `$PI_CODING_AGENT_DIR/plan.json`). Trusted pr
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `shortcut` | `"ctrl+shift+m"` | Pi keybinding string (see Pi's `keybindings.md`), or `false` to disable the shortcut. Read from the global `plan.json` at load time. |
+| `shortcuts` | see below | Keyboard shortcuts in Pi keybinding syntax (`shortcuts.toggle`, default `"ctrl+shift+m"`, or `false` to disable). Read from the global `plan.json` at load time. |
 | `defaultMode` | `"build"` | Initial mode for a session with no stored branch mode (`"build"` or `"plan"`). |
 | `sandbox` | see below | OS write sandbox and network settings for `bash` in plan mode. |
 | `rules` | see below | Tool blocks, command substring blocks, and system prompt override for plan mode. |
@@ -99,7 +101,7 @@ Create `~/.pi/agent/plan.json` (or `$PI_CODING_AGENT_DIR/plan.json`). Trusted pr
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `enabled` | `true` | `false` disables the OS sandbox and suppresses the missing-sandbox warning. |
+| `enabled` | `true` | `false` disables the OS sandbox, allows unsandboxed `bash` when no sandbox is available, and suppresses the missing-sandbox warning. |
 | `allowNetwork` | `true` | `false` blocks outbound network access for sandboxed bash commands (local sockets stay open on macOS). |
 | `writable` | `["/tmp", "~/.cache", "~/Library/Caches", "~/.npm"]` | Directories plan mode may write to. `~` expands to the home directory; relative paths resolve from the project directory. The OS temp directory is always writable, and non-existent directories are skipped. |
 
@@ -108,7 +110,7 @@ Create `~/.pi/agent/plan.json` (or `$PI_CODING_AGENT_DIR/plan.json`). Trusted pr
 | Key | Default | Description |
 | --- | --- | --- |
 | `blockedTools` | `[]` | Tool names to block in plan mode, for example `["subagent"]`. |
-| `blockedCommands` | `[]` | Substrings that block a `bash` command when matched, for example `["git push"]`. |
+| `blockedCommands` | `[]` | Substrings that block a `bash` command (and a `powershell` command when the sandbox is off) when matched, for example `["git push"]`. |
 | `prompt` | `null` | Custom instructions injected in plan mode, or `null` for the built-in text. Supports `{writable}` for the resolved writable directories. |
 
 ### `display`
@@ -122,11 +124,12 @@ Set `display` to `false` to hide the status entry in both modes, or configure `d
 
 ## Terminal note
 
-`ctrl+shift+m` requires a terminal that reports shifted control keys (such as VS Code terminal, iTerm2, Ghostty, Kitty, or WezTerm). In terminals that do not support it (such as macOS Terminal.app), set `"shortcut": "ctrl+n"` in `~/.pi/agent/plan.json` and run `/reload`.
+`ctrl+shift+m` requires a terminal that reports shifted control keys (such as VS Code terminal, iTerm2, Ghostty, Kitty, or WezTerm). In terminals that do not support it (such as macOS Terminal.app), set `"shortcuts": { "toggle": "ctrl+n" }` in `~/.pi/agent/plan.json` and run `/reload`.
 
 ## Limits
 
 - The sandbox restricts writes (and outbound network access when `sandbox.allowNetwork` is `false`). Bash can still read any file your user account can read.
+- The `powershell` tool cannot run in the OS sandbox, so plan mode blocks it. With `sandbox.enabled` set to `false`, it runs unsandboxed like `bash`.
 - `rules.blockedCommands` is a plain substring check. It catches mistakes, and a command can easily work around it.
 - Commands you run yourself with `!` are not sandboxed.
 - Subagents start their own sessions and do not inherit plan mode.
