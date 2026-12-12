@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-11
+
 ### Fixed
 
 - Applied `.pi/model-aliases.json` overrides and project agent files only in trusted sessions instead of reading project config at load time.
@@ -59,6 +61,7 @@
 - Tell the orchestrator in its system prompt which tiers exist and which model each uses, so that it picks a tier for `Agent` and workflow `agent()` calls.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/model-aliases
+[0.4.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.4.1/packages/model-aliases
 [0.4.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.4.0/packages/model-aliases
 [0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.3.0/packages/model-aliases
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.2.0/packages/model-aliases
