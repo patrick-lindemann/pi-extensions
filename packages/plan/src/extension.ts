@@ -11,6 +11,7 @@ import { formatStatus, loadConfig } from "./config.ts";
 import { detectSandbox, isWritablePath, type SandboxKind, wrapCommand, writableRoots } from "./sandbox.ts";
 
 const ENTRY_TYPE = "plan-mode";
+const PLAN_BASH = "plan_bash";
 const FILE_TOOLS = new Set(["write", "edit"]);
 const NO_SANDBOX_REASON =
   "bash requires an OS sandbox (macOS sandbox-exec or Linux bwrap), and none is available. Set sandbox.enabled to false in plan.json to allow unsandboxed bash";
@@ -62,8 +63,23 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
     );
   }
 
-  function showStatus(ctx: ExtensionContext): void {
+  function syncShellTools(): void {
+    const active = pi.getActiveTools();
+    if (plan && config.sandbox.enabled) {
+      // An explicit Pi tool allowlist can exclude plan_bash. Never enable it over that choice.
+      if (active.includes("bash") && pi.getAllTools().some(({ name }) => name === PLAN_BASH)) {
+        pi.setActiveTools(active.map((name) => (name === "bash" ? PLAN_BASH : name)));
+      }
+    } else if (active.includes(PLAN_BASH)) {
+      // The active shell name is also saved by Pi, so this works after resume or /reload.
+      pi.setActiveTools(active.map((name) => (name === PLAN_BASH ? "bash" : name)));
+    }
+  }
+
+  function refreshMode(ctx: ExtensionContext): void {
+    syncShellTools();
     ctx.ui.setStatus("mode", formatStatus(config, plan, ctx.ui.theme));
+    warnIfUnsandboxed(ctx);
   }
 
   function setMode(ctx: ExtensionContext, next: boolean): void {
@@ -71,8 +87,7 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
       plan = next;
       pi.appendEntry(ENTRY_TYPE, { enabled: plan });
     }
-    showStatus(ctx);
-    warnIfUnsandboxed(ctx);
+    refreshMode(ctx);
   }
 
   pi.registerFlag("plan", { description: "Start in plan mode", type: "boolean", default: false });
@@ -115,26 +130,29 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
   const baseBash = createBashToolDefinition(process.cwd());
   pi.registerTool({
     ...baseBash,
+    name: PLAN_BASH,
+    label: PLAN_BASH,
+    description: `Run a Bash command in plan mode's OS sandbox. ${baseBash.description}`,
+    promptSnippet: "Run Bash commands inside the plan-mode sandbox",
+    promptGuidelines: baseBash.promptGuidelines?.map((line) => line.replace(/\bbash\b/g, PLAN_BASH)),
     defaultActive: false,
     execute: async (toolCallId, params, signal, onUpdate, ctx) => {
+      if (!plan || !config.sandbox.enabled) {
+        throw new Error(`${PLAN_BASH} is only available in sandboxed plan mode`);
+      }
+      const sandbox = getSandbox();
+      if (!sandbox) {
+        throw new Error(_blockReason(NO_SANDBOX_REASON));
+      }
       const settings = pi.getSettings();
       const delegate = createBashToolDefinition(ctx.cwd, {
         operations: options.bashOperations,
         commandPrefix: settings.shellCommandPrefix,
         shellPath: settings.shellPath,
-        spawnHook: (spawn) => {
-          if (!plan || !config.sandbox.enabled) {
-            return spawn;
-          }
-          const sandbox = getSandbox();
-          if (!sandbox) {
-            throw new Error(_blockReason(NO_SANDBOX_REASON));
-          }
-          return {
-            ...spawn,
-            command: wrapCommand(sandbox, spawn.command, roots, config.sandbox.allowNetwork),
-          };
-        },
+        spawnHook: (spawn) => ({
+          ...spawn,
+          command: wrapCommand(sandbox, spawn.command, roots, config.sandbox.allowNetwork),
+        }),
       });
       return delegate.execute(toolCallId, params, signal, onUpdate, ctx);
     },
@@ -157,24 +175,24 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
     const planFlag = pi.getFlag("plan") === true;
     fallbackPlan = planFlag || config.defaultMode === "plan";
     plan = planFlag ? true : (_readBranchMode(ctx) ?? fallbackPlan);
-    showStatus(ctx);
-    warnIfUnsandboxed(ctx);
+    refreshMode(ctx);
   });
 
   pi.on("session_tree", async (_event, ctx) => {
     plan = _readBranchMode(ctx) ?? fallbackPlan;
-    showStatus(ctx);
-    warnIfUnsandboxed(ctx);
+    refreshMode(ctx);
   });
 
   // Pi diffs prompt sections between runs, so adding or removing this one tells the model about each switch.
   pi.on("before_agent_start", async (event) => {
+    syncShellTools();
     const { sections } = event.systemPromptOptions;
     if (plan) {
+      const shell = config.sandbox.enabled ? PLAN_BASH : "bash";
       sections["plan-mode"] =
         config.rules.prompt !== null
           ? config.rules.prompt.replaceAll("{writable}", roots.join(", "))
-          : _planPrompt(getSandbox(), roots, config.sandbox.enabled);
+          : _planPrompt(getSandbox(), roots, config.sandbox.enabled, pi.getActiveTools().includes(shell));
     } else {
       delete sections["plan-mode"];
     }
@@ -185,13 +203,28 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
       return;
     }
     const { blockedTools, blockedCommands } = config.rules;
-    if (blockedTools.includes(event.toolName)) {
-      return _block(`the ${event.toolName} tool is blocked`);
+    const { toolName } = event;
+    // Existing blockedTools: ["bash"] must still block all Bash commands in plan mode.
+    if (blockedTools.includes(toolName) || (toolName === PLAN_BASH && blockedTools.includes("bash"))) {
+      return _block(`the ${toolName} tool is blocked`);
     }
-    if (event.toolName === "powershell" && config.sandbox.enabled) {
-      return _block(POWERSHELL_REASON);
+    if (config.sandbox.enabled) {
+      if (toolName === "powershell") {
+        return _block(POWERSHELL_REASON);
+      }
+      if (toolName === "bash" || toolName === PLAN_BASH) {
+        if (!getSandbox()) {
+          return _block(NO_SANDBOX_REASON);
+        }
+        if (toolName === "bash") {
+          return {
+            block: true,
+            reason: `Plan mode is on: ordinary bash is blocked. Use ${PLAN_BASH} if available.`,
+          };
+        }
+      }
     }
-    if (event.toolName === "bash" || event.toolName === "powershell") {
+    if (toolName === "bash" || toolName === PLAN_BASH || toolName === "powershell") {
       if (typeof event.input.command !== "string") {
         return _block(`the ${event.toolName} command could not be verified`);
       }
@@ -199,9 +232,6 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
       const match = blockedCommands.find((text) => command.includes(text));
       if (match) {
         return _block(`commands that contain "${match}" are blocked`);
-      }
-      if (event.toolName === "bash" && config.sandbox.enabled && !getSandbox()) {
-        return _block(NO_SANDBOX_REASON);
       }
       return;
     }
@@ -222,17 +252,24 @@ function _block(detail: string): { block: true; reason: string } {
   return { block: true, reason: _blockReason(detail) };
 }
 
-function _planPrompt(sandbox: SandboxKind | undefined, roots: string[], sandboxEnabled: boolean): string {
+function _planPrompt(
+  sandbox: SandboxKind | undefined,
+  roots: string[],
+  sandboxEnabled: boolean,
+  shellActive: boolean,
+): string {
   const dirs = roots.join(", ");
-  const canRunCommands = sandbox !== undefined || !sandboxEnabled;
+  const canRunCommands = shellActive && (sandbox !== undefined || !sandboxEnabled);
   let shellLine: string;
-  if (sandbox) {
+  if (sandboxEnabled && !sandbox) {
+    shellLine = "Bash is blocked because no OS sandbox is available. Do not try to run bash commands.";
+  } else if (!shellActive) {
+    shellLine = "No Bash tool is available with the current tool selection.";
+  } else if (sandbox) {
     shellLine =
-      "Bash runs in an OS sandbox that blocks writes outside these directories. " +
+      `Use the \`${PLAN_BASH}\` tool instead of \`bash\`. It runs in an OS sandbox that blocks writes outside these directories. ` +
       "If a command fails with `Operation not permitted` or `Read-only file system`, it tried to write elsewhere. " +
       "Do not try to work around this.";
-  } else if (sandboxEnabled) {
-    shellLine = "Bash is blocked because no OS sandbox is available. Do not try to run bash commands.";
   } else {
     shellLine = "Bash is not sandboxed. Do not run commands that change files outside these directories.";
   }
