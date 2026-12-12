@@ -33,6 +33,8 @@ type SetupOptions = {
   branch?: BranchEntry[];
   hasUI?: boolean;
   sandbox?: SandboxKind | null;
+  activeTools?: string[];
+  allowPlanBash?: boolean;
   settings?: Partial<ReturnType<ExtensionAPI["getSettings"]>>;
 };
 
@@ -58,6 +60,8 @@ function setupExtension({
   branch = [],
   hasUI = true,
   sandbox = "seatbelt",
+  activeTools = ["read", "bash", "edit", "write"],
+  allowPlanBash = true,
   settings = {},
 }: SetupOptions = {}) {
   const dir = mkdtempSync(join(tmpdir(), "pi-plan-test-"));
@@ -122,6 +126,11 @@ function setupExtension({
         tools.set(tool.name, tool);
       },
       getSettings: () => settings as ReturnType<ExtensionAPI["getSettings"]>,
+      getActiveTools: () => activeTools,
+      getAllTools: () => (allowPlanBash ? [...tools.values()] : []),
+      setActiveTools: (names: string[]) => {
+        activeTools = [...new Set(names)];
+      },
       appendEntry,
     } as unknown as ExtensionAPI,
     {
@@ -136,13 +145,13 @@ function setupExtension({
     },
   );
 
-  async function runBash(command: string) {
-    const event = { toolName: "bash", input: { command } };
+  async function runPlanBash(command: string) {
+    const event = { toolName: "plan_bash", input: { command } };
     const decision = await handlers.get("tool_call")?.(event, ctx);
     if (decision && typeof decision === "object" && "block" in decision) {
       return { blocked: decision as { block: true; reason: string } };
     }
-    const tool = tools.get("bash");
+    const tool = tools.get("plan_bash");
     assert.ok(tool);
     const result = await tool.execute(
       "call-1",
@@ -165,7 +174,8 @@ function setupExtension({
     statuses,
     appendEntry,
     notify,
-    runBash,
+    activeTools: () => activeTools,
+    runPlanBash,
     emit: (name: string, event: unknown = {}) => handlers.get(name)?.(event, ctx),
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   };
@@ -280,6 +290,7 @@ test("extension registers default ctrl+shift+m shortcut and respects shortcuts.t
     assert.equal(def.shortcuts.has("ctrl+shift+m"), true);
     assert.equal(def.flags.has("plan"), true);
     assert.equal(def.commands.has("mode"), true);
+    assert.deepEqual([...def.tools.keys()], ["plan_bash"]);
     assert.deepEqual(def.commands.get("mode")?.getArgumentCompletions?.("p"), [{ value: "plan", label: "plan" }]);
   } finally {
     def.cleanup();
@@ -305,6 +316,7 @@ test("toggling and explicit /mode args update footer, system prompt, and persist
   try {
     await run.emit("session_start");
     assert.deepEqual(run.statuses.at(-1), ["mode", "<dim>▶ build</dim>"]);
+    assert.deepEqual(run.activeTools(), ["read", "bash", "edit", "write"]);
 
     const modeCommand = run.commands.get("mode");
     assert.ok(modeCommand);
@@ -312,6 +324,7 @@ test("toggling and explicit /mode args update footer, system prompt, and persist
     // `/mode` toggles into plan mode.
     await modeCommand.handler("", run.ctx);
     assert.deepEqual(run.statuses.at(-1), ["mode", "<warning>⏸ plan</warning>"]);
+    assert.deepEqual(run.activeTools(), ["read", "plan_bash", "edit", "write"]);
     assert.equal(run.appendEntry.mock.callCount(), 1);
     assert.deepEqual(run.appendEntry.mock.calls[0].arguments, ["plan-mode", { enabled: true }]);
 
@@ -348,6 +361,7 @@ test("toggling and explicit /mode args update footer, system prompt, and persist
     run.branch.length = 0;
     await run.emit("session_tree");
     assert.deepEqual(run.statuses.at(-1), ["mode", "<dim>▶ build</dim>"]);
+    assert.deepEqual(run.activeTools(), ["read", "bash", "edit", "write"]);
 
     await run.emit("before_agent_start", { systemPromptOptions: { sections } });
     assert.equal("plan-mode" in sections, false);
@@ -391,7 +405,9 @@ test("plan mode runs bash and shellCommandPrefix inside the sandbox and limits w
   });
   try {
     await run.emit("session_start");
-    const { blocked, executed } = await run.runBash("touch planprobe.txt");
+    const bash = (await run.emit("tool_call", { toolName: "bash", input: { command: "ls" } })) as { reason: string };
+    assert.match(bash.reason, /ordinary bash is blocked.*plan_bash/);
+    const { blocked, executed } = await run.runPlanBash("touch planprobe.txt");
     assert.equal(blocked, undefined);
     assert.ok(executed);
     assert.match(
@@ -428,13 +444,39 @@ test("plan mode runs bash and shellCommandPrefix inside the sandbox and limits w
   const build = setupExtension({ settings: { shellCommandPrefix: "export FOO=1" } });
   try {
     await build.emit("session_start");
-    const { blocked, executed } = await build.runBash("touch planprobe.txt");
-    assert.equal(blocked, undefined);
-    assert.equal(executed, "export FOO=1\ntouch planprobe.txt");
+    assert.equal(await build.emit("tool_call", { toolName: "bash", input: { command: "ls" } }), undefined);
+    await assert.rejects(() => build.runPlanBash("ls"), /only available in sandboxed plan mode/);
+    assert.deepEqual(build.executedCommands, []);
     assert.equal(await build.emit("tool_call", { toolName: "write", input: { path: "a.ts" } }), undefined);
   } finally {
     build.cleanup();
   }
+});
+
+test("plan mode does not enable Bash on a read-only tool selection or bypass a tool allowlist", async (t) => {
+  const readOnly = setupExtension({ planFlag: true, activeTools: ["read"] });
+  t.after(readOnly.cleanup);
+  await readOnly.emit("session_start");
+  await readOnly.commands.get("mode")?.handler("build", readOnly.ctx);
+  assert.deepEqual(readOnly.activeTools(), ["read"]);
+
+  const filtered = setupExtension({ planFlag: true, allowPlanBash: false });
+  t.after(filtered.cleanup);
+  await filtered.emit("session_start");
+  assert.ok(!filtered.activeTools().includes("plan_bash"));
+  const bash = (await filtered.emit("tool_call", { toolName: "bash", input: { command: "ls" } })) as {
+    block: boolean;
+  };
+  assert.equal(bash.block, true);
+});
+
+test('blockedTools: ["bash"] still blocks plan_bash', async (t) => {
+  const run = setupExtension({ planFlag: true, config: { rules: { blockedTools: ["bash"] } } });
+  t.after(run.cleanup);
+  await run.emit("session_start");
+  const { blocked } = await run.runPlanBash("ls");
+  assert.match(blocked?.reason ?? "", /plan_bash tool is blocked/);
+  assert.deepEqual(run.executedCommands, []);
 });
 
 test("plan config blocks tools and commands, cuts the network, replaces the prompt, and sets the default mode", async () => {
@@ -455,12 +497,10 @@ test("plan config blocks tools and commands, cuts the network, replaces the prom
 
     const tool = (await run.emit("tool_call", { toolName: "subagent", input: {} })) as { reason: string };
     assert.match(tool.reason, /subagent tool is blocked/);
-    const command = (await run.emit("tool_call", { toolName: "bash", input: { command: "git push origin x" } })) as {
-      reason: string;
-    };
-    assert.match(command.reason, /"git push"/);
+    const { blocked } = await run.runPlanBash("git push origin x");
+    assert.match(blocked?.reason ?? "", /"git push"/);
 
-    const { executed } = await run.runBash("ls");
+    const { executed } = await run.runPlanBash("ls");
     assert.ok(executed);
     assert.match(executed, /\(deny network-outbound \(remote ip\)\)/);
 
@@ -488,7 +528,7 @@ test("project config overrides global config when trusted and config warnings no
 
     const tool = (await trusted.emit("tool_call", { toolName: "subagent", input: {} })) as { reason: string };
     assert.match(tool.reason, /subagent tool is blocked/);
-    const { executed } = await trusted.runBash("ls");
+    const { executed } = await trusted.runPlanBash("ls");
     assert.ok(executed);
     assert.match(executed, /\(deny network-outbound \(remote ip\)\)/);
   } finally {
@@ -518,7 +558,7 @@ test("a trusted project's plan.json cannot change the sandbox", async () => {
     await run.emit("session_start");
     assert.equal(run.notify.mock.callCount(), 1);
     assert.match(run.notify.mock.calls[0].arguments[0], /`sandbox` in the project's \.pi\/plan\.json is ignored/);
-    const { executed } = await run.runBash("ls");
+    const { executed } = await run.runPlanBash("ls");
     assert.ok(executed);
     assert.match(executed, /sandbox-exec/);
     assert.match(executed, /\(deny network-outbound \(remote ip\)\)/);
@@ -553,7 +593,7 @@ test("without a sandbox, plan mode blocks bash when sandbox is enabled and allow
     assert.equal(run.notify.mock.callCount(), 1);
     assert.match(run.notify.mock.calls[0].arguments[0], /no OS sandbox.*Bash is blocked/);
 
-    const { blocked } = await run.runBash("touch planprobe.txt");
+    const { blocked } = await run.runPlanBash("touch planprobe.txt");
     assert.ok(blocked);
     assert.equal(blocked.block, true);
     assert.match(blocked.reason, /requires an OS sandbox/);
@@ -569,9 +609,10 @@ test("without a sandbox, plan mode blocks bash when sandbox is enabled and allow
   const quiet = setupExtension({ sandbox: null, planFlag: true, config: { sandbox: { enabled: false } } });
   try {
     await quiet.emit("session_start");
-    const { blocked, executed } = await quiet.runBash("ls");
-    assert.equal(blocked, undefined);
-    assert.equal(executed, "ls");
+    assert.ok(quiet.activeTools().includes("bash"));
+    assert.ok(!quiet.activeTools().includes("plan_bash"));
+    assert.equal(await quiet.emit("tool_call", { toolName: "bash", input: { command: "ls" } }), undefined);
+    await assert.rejects(() => quiet.runPlanBash("ls"), /only available in sandboxed plan mode/);
     assert.equal(quiet.notify.mock.callCount(), 0);
     const sections: Record<string, string> = {};
     await quiet.emit("before_agent_start", { systemPromptOptions: { sections } });

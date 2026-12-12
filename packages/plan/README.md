@@ -36,10 +36,12 @@ In `plan` mode, the agent can read files, run bash commands, and run scripts. It
 
 - Pi adds a `plan-mode` section to the system prompt telling the agent not to modify project files.
 - `write` and `edit` calls targeting paths outside the writable directories are blocked with a reason.
-- `bash` commands (including `shellCommandPrefix` from Pi settings) run inside an OS sandbox when one is available, blocking writes from scripts and child processes:
+- With `sandbox.enabled: true`, plan mode substitutes `plan_bash` for `bash` and blocks calls to ordinary `bash`. `plan_bash` runs commands and Pi's `shellCommandPrefix` inside the OS sandbox, blocking writes from scripts and child processes. Build mode leaves `bash` to Pi or an extension like Claude Code UI.
   - macOS: `sandbox-exec` (built into macOS).
   - Linux: [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`), if installed and allowed to create user namespaces (for example `sudo apt install bubblewrap`).
-  - Windows, and Linux without working `bwrap`: no OS sandbox. Plan mode blocks `bash` and shows a warning when `sandbox.enabled` is `true`. Set `sandbox.enabled` to `false` to allow unsandboxed `bash` and suppress the warning.
+  - Windows, and Linux without working `bwrap`: no OS sandbox. Both shell tools are blocked and Pi shows a warning. Set `sandbox.enabled` to `false` to allow unsandboxed `bash` and suppress the warning.
+
+If you use an explicit `--tools` allowlist, include both `bash` and `plan_bash` to let Pi switch between them. Plan mode never falls back to unsandboxed `bash` when `plan_bash` is unavailable.
 
 ## Install
 
@@ -109,8 +111,8 @@ Create `~/.pi/agent/plan.json` (or `$PI_CODING_AGENT_DIR/plan.json`). Trusted pr
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `blockedTools` | `[]` | Tool names to block in plan mode, for example `["subagent"]`. |
-| `blockedCommands` | `[]` | Substrings that block a `bash` command (and a `powershell` command when the sandbox is off) when matched, for example `["git push"]`. |
+| `blockedTools` | `[]` | Tool names to block in plan mode, for example `["subagent"]`. Blocking `bash` also blocks `plan_bash`. |
+| `blockedCommands` | `[]` | Substrings that block Bash commands (and PowerShell commands when the sandbox is off), for example `["git push"]`. |
 | `prompt` | `null` | Custom instructions injected in plan mode, or `null` for the built-in text. Supports `{writable}` for the resolved writable directories. |
 
 ### `display`
