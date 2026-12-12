@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 ### Added
 
 - `/auto-name [instructions]` accepts optional extra instructions (for example `/auto-name max 3 words`) for that run.
@@ -42,5 +44,6 @@
 - `/session-name` writes a new name from the first user message of the current branch.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/session-name
+[0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-name@0.3.0/packages/session-name
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-name@0.2.0/packages/session-name
 [0.1.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-name@0.1.0/packages/session-name

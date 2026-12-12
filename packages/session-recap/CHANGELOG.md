@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 ### Changed
 
 - **Breaking:** Replaced `display.header`, `display.headerColor`, and `display.bodyColor` with `display.format` (default `"Recap: {text}"`, must include `{text}`) and `display.color` (default `"dim"`), rendering recaps as a single plain inline line.
@@ -38,5 +40,6 @@
 - Set the model, prompt, triggers, context window and display options in `~/.pi/agent/session-recap.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/session-recap
+[0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-recap@0.3.0/packages/session-recap
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-recap@0.2.0/packages/session-recap
 [0.1.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-recap@0.1.0/packages/session-recap

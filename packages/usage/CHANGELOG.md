@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-11
+
 ### Fixed
 
 - Stopped the Claude plan cache from keeping every refreshed OAuth token in memory. It now keeps one entry per provider ID and stores only a hash of the token.
@@ -120,6 +122,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `quotaWindow`/`displayMode` keys automatically.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/usage
+[0.4.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-usage@0.4.1/packages/usage
 [0.4.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-usage@0.4.0/packages/usage
 [0.3.1]: https://github.com/patrick-lindemann/pi-usage/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/patrick-lindemann/pi-usage/compare/v0.2.1...v0.3.0
