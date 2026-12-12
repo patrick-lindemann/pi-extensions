@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-usage",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Track subscription quotas, rate limits, balances, and token speed in Pi's status line and a /usage panel for Claude, Codex, Copilot, Antigravity, Grok, GLM, Kimi, MiniMax, OpenCode, OpenRouter, DeepSeek, Moonshot, and xAI",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
@@ -50,8 +50,8 @@
     "image": "https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/usage/docs/screenshot.png"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-tui": "*"
+    "@earendil-works/pi-coding-agent": ">=1.0.0",
+    "@earendil-works/pi-tui": ">=1.0.0"
   },
   "dependencies": {
     "color-name": "^2.1.1"

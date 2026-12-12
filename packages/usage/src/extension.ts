@@ -34,11 +34,13 @@ export function orderTargets<T extends { ctx: Pick<ProviderContext, "model">; re
   pinFirst: boolean,
 ): T[] {
   const rank = (target: T) => {
-    const index = order.findIndex(
-      (id) =>
-        id === target.ctx.model?.provider || id === target.resolved.provider.id || id === target.resolved.cacheKey,
-    );
-    return index < 0 ? order.length : index;
+    const exactId = target.ctx.model?.provider ?? target.resolved.cacheKey;
+    const exactIndex = order.indexOf(exactId);
+    if (exactIndex >= 0) {
+      return exactIndex;
+    }
+    const familyIndex = order.indexOf(target.resolved.provider.id);
+    return familyIndex >= 0 ? familyIndex : order.length;
   };
   // Array.prototype.sort is stable, so unlisted providers keep their registry order.
   const sort = (list: readonly T[]) => [...list].sort((a, b) => rank(a) - rank(b));
@@ -72,8 +74,6 @@ export function registerExtension(pi: ExtensionAPI): void {
   let statusCtx: ExtensionContext | undefined;
   let lastSpeedUpdate = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
-  // Argument completion receives no context, so it reads the registry of the current session.
-  let modelRegistry: ExtensionContext["modelRegistry"] | undefined;
   const snapshots = new Map<string, Snapshot>();
   /** Why the last refresh of a provider failed, shown in `/usage` with the last good snapshot. */
   const errors = new Map<string, string>();
@@ -111,27 +111,23 @@ export function registerExtension(pi: ExtensionAPI): void {
     const update: Promise<void> = resolved.provider
       .fetchUsage(ctx, resolved.endpoints)
       .then(
-        (snapshot) => {
-          if (pending.get(key) !== update) {
-            return;
-          }
+        (snapshot) => ({
+          snapshot,
+          error: snapshot ? undefined : "No credentials or no usage data. Check the login of this provider.",
+        }),
+        // An endpoint failure must not interrupt the model run or clear the last good result.
+        (error: unknown) => ({ snapshot: undefined, error: _readMessage(error) }),
+      )
+      .then(({ snapshot, error }) => {
+        // A newer fetch owns the key, so an older one that ends later is ignored.
+        if (pending.get(key) === update) {
+          pending.delete(key);
           if (snapshot) {
             snapshots.set(key, snapshot);
             errors.delete(key);
-          } else {
-            errors.set(key, "No credentials or no usage data. Check the login of this provider.");
+          } else if (error) {
+            errors.set(key, error);
           }
-        },
-        (error: unknown) => {
-          // An endpoint failure must not interrupt the model run or clear the last good result.
-          if (pending.get(key) === update) {
-            errors.set(key, _readMessage(error));
-          }
-        },
-      )
-      .finally(() => {
-        if (pending.get(key) === update) {
-          pending.delete(key);
         }
         _updateStatus();
       });
@@ -216,7 +212,6 @@ export function registerExtension(pi: ExtensionAPI): void {
     for (const warning of loaded.warnings) {
       ctx.ui.notify(`pi-usage: ${warning}`, "warning");
     }
-    modelRegistry = ctx.modelRegistry;
     statusCtx = ctx;
     _updateStatus();
     _updateSpeed();
@@ -257,14 +252,14 @@ export function registerExtension(pi: ExtensionAPI): void {
       clearInterval(timer);
     }
     timer = undefined;
-    modelRegistry = undefined;
     statusCtx = undefined;
   });
   pi.registerCommand("usage", {
     description: "Show subscription usage and balances. Switch providers with Tab, or name one: `/usage <provider>`",
     getArgumentCompletions: (prefix) => {
       const ids = new Set<string>();
-      for (const model of modelRegistry?.getAvailable() ?? []) {
+      // Argument completion receives no context, so it reads the registry of the current session.
+      for (const model of statusCtx?.modelRegistry.getAvailable() ?? []) {
         if (_resolve(model.provider)) {
           ids.add(model.provider);
         }
@@ -277,18 +272,31 @@ export function registerExtension(pi: ExtensionAPI): void {
       if (!loaded) {
         return;
       }
+      if (ctx.mode === "json") {
+        // JSON mode writes an event stream to stdout and binds ctx.ui.notify to a no-op.
+        process.stderr.write("pi-usage: /usage is not supported in JSON mode.\n");
+        return;
+      }
       const query = args.trim();
       const targets = _listTargets(ctx, loaded);
-      const start = query
-        ? targets.findIndex(
-            ({ ctx: target, resolved }) => query === target.model?.provider || query === resolved.provider.id,
-          )
-        : 0;
-      if (!targets.length || start < 0) {
-        ctx.ui.notify(
-          query ? `No provider with usage data matches "${query}".` : "No configured provider reports usage.",
-          "warning",
+      let start = 0;
+      if (query) {
+        start = targets.findIndex(
+          ({ ctx: target, resolved }) => query === (target.model?.provider ?? resolved.cacheKey),
         );
+        if (start < 0) {
+          start = targets.findIndex(({ resolved }) => query === resolved.provider.id);
+        }
+      }
+      if (!targets.length || start < 0) {
+        const message = query
+          ? `No provider with usage data matches "${query}".`
+          : "No configured provider reports usage.";
+        if (ctx.mode === "print") {
+          process.stderr.write(`${message}\n`);
+        } else {
+          ctx.ui.notify(message, "warning");
+        }
         return;
       }
       const readEntries = () => targets.map((target) => _createEntry(target, loaded));
@@ -313,13 +321,15 @@ export function registerExtension(pi: ExtensionAPI): void {
       const selected = query ? [start] : targets.map((_target, index) => index);
       await Promise.all(selected.map((index) => _refresh((targets[index] as Target).ctx, true)));
       const entries = readEntries();
-      ctx.ui.notify(
-        renderPlain(
-          selected.map((index) => entries[index] as PanelEntry),
-          200,
-        ).join("\n"),
-        "info",
-      );
+      const output = renderPlain(
+        selected.map((index) => entries[index] as PanelEntry),
+        200,
+      ).join("\n");
+      if (ctx.mode === "print") {
+        process.stdout.write(`${output}\n`);
+      } else {
+        ctx.ui.notify(output, "info");
+      }
     },
   });
 }

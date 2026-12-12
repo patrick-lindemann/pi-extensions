@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-session-recap",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Show a short recap of your Pi session when returning to an unfocused terminal, after idle time, on /resume or pi -c, or on demand with /recap",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
@@ -45,8 +45,8 @@
     ]
   },
   "peerDependencies": {
-    "@earendil-works/pi-ai": "*",
-    "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-tui": "*"
+    "@earendil-works/pi-ai": ">=1.8.0",
+    "@earendil-works/pi-coding-agent": ">=1.8.0",
+    "@earendil-works/pi-tui": ">=1.8.0"
   }
 }

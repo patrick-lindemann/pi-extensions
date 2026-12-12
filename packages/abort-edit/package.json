@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-abort-edit",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Return an aborted Pi prompt to the editor on Esc and rewind the interrupted turn from the active chat",
   "license": "MIT",
   "author": "Patrick Lindemann <patrick.lindemann.99@gmail.com>",
@@ -44,6 +44,6 @@
     ]
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*"
+    "@earendil-works/pi-coding-agent": ">=1.2.0"
   }
 }

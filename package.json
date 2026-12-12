@@ -9,8 +9,9 @@
   ],
   "scripts": {
     "check": "tsc && biome check",
+    "check:peers": "node scripts/check-peers.ts",
     "format": "biome check --write",
-    "test": "node --test \"packages/*/tests/*.test.ts\" \"scripts/*.test.ts\"",
+    "test": "node --test \"packages/*/tests/*.test.ts\" \"scripts/*.test.ts\" \"tests/*.test.ts\"",
     "release": "node scripts/release.ts"
   },
   "devDependencies": {

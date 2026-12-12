@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-11
+
+### Fixed
+
+- Applied `.pi/command-aliases.json` overrides and `--project` edits only in trusted sessions instead of reading project config at load time.
+- Reserved `command-aliases` so an alias cannot hide the management command, and warned when an alias shadows an existing built-in or extension command without overwriting its registration.
+- Rejected the alias name `__proto__`, which `/command-aliases set` reported as saved without writing it.
+- Required Pi 1.0.0 or later as a peer dependency, so project config is never read on a host without project trust.
+
 ## [0.3.0] - 2026-12-10
 
 ### Added
@@ -37,6 +46,7 @@
 - Run slash commands, including built-in commands, through aliases set in `~/.pi/agent/command-aliases.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/command-aliases
+[0.3.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-command-aliases@0.3.1/packages/command-aliases
 [0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-command-aliases@0.3.0/packages/command-aliases
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-command-aliases@0.2.0/packages/command-aliases
 [0.1.2]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-command-aliases@0.1.2/packages/command-aliases

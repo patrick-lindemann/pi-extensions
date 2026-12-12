@@ -17,6 +17,8 @@ Tests are TypeScript. Node runs them directly, and `tsc` checks their types. Use
 
 The footer tests render pi's own `FooterComponent` next to the default layout and compare text and colors. Update the pinned `@earendil-works/pi-coding-agent` dev dependency in the root `package.json` to check a new pi version.
 
+Each package names the oldest Pi it supports as `>=x.y.z` in `peerDependencies`, the same floor for every `@earendil-works` package it imports. `npm run check:peers` type-checks each package against its floor and against the newest Pi on npm; CI runs it on every pull request. Raise the floor when a package starts to use a newer Pi API.
+
 ## Changes
 
 Work on `develop` or on a branch from it, and open pull requests into `develop`. Add a line for each change that users see under `## [Unreleased]` in the package's `CHANGELOG.md`.
@@ -36,7 +38,7 @@ git push -u origin release/usage-0.4.0
 
 The script raises `version` in the package's `package.json`, moves the `[Unreleased]` entries of its `CHANGELOG.md` under the new version, adds the tag link and updates `package-lock.json`. It refuses a release without `[Unreleased]` entries. It does not commit, push or publish.
 
-When the PR is merged into `main`, GitHub Actions (`release.yml`) checks the code, runs the tests, and publishes only the packages whose version is not on npm yet, then creates a git tag `<package>@<version>` (for example `pi-usage@0.4.0`). Unchanged packages are skipped. After merging, sync `main` back into `develop`.
+When the PR is merged into `main`, GitHub Actions (`release.yml`) checks the code, runs the tests, and publishes only the packages whose version is not on npm yet, then creates a git tag `<package>@<version>` (for example `pi-usage@0.4.0`). Unchanged packages are skipped. The job stops at the first package that fails, so later packages are neither published nor tagged. Re-run the job after fixing the cause: it skips versions that are on npm and tagged, and tags a published version without a tag at the commit that npm records for it. After merging, sync `main` back into `develop`.
 
 To see the changes of a package since its last release: `git log pi-usage@0.3.2..develop -- packages/usage`.
 

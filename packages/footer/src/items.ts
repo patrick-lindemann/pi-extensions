@@ -3,10 +3,63 @@ import type {
   ContextUsage,
   ExtensionContext,
   ReadonlyFooterDataProvider,
-  SessionEntry,
   Theme,
 } from "@earendil-works/pi-coding-agent";
 import type { ContextColors, ItemStyle } from "./config.ts";
+
+/** Built-in items that read cumulative session usage totals. */
+export const usageItems = new Set(["input", "output", "cacheRead", "cacheWrite", "cacheHit", "cost"]);
+
+interface UsageStats {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  cost: number;
+  latestCacheHitRate: number | undefined;
+}
+
+/** The latest successful assistant response in active context. */
+interface RouteResponse {
+  provider: string;
+  model: string;
+  thinkingLevel?: string;
+}
+
+interface SessionCache {
+  sessionId: string;
+  leafId: string | null;
+  entryCount: number;
+  usage?: UsageStats;
+  context?: { model: FooterState["ctx"]["model"]; value: ContextUsage | undefined };
+  route?: RouteResponse | null;
+}
+
+const sessionCaches = new WeakMap<object, SessionCache>();
+
+/** Returns the cache for the current session revision, or undefined when the manager cannot report entry count. */
+function _readSessionCache(state: FooterState): SessionCache | undefined {
+  // `getEntryCount` exists at runtime but is missing from the type of `ReadonlySessionManager`.
+  const manager = state.ctx.sessionManager as FooterState["ctx"]["sessionManager"] & { getEntryCount?: () => number };
+  if (typeof manager.getEntryCount !== "function") {
+    return undefined;
+  }
+  const sessionId = manager.getSessionId();
+  const leafId = manager.getLeafId();
+  const entryCount = manager.getEntryCount();
+  const existing = sessionCaches.get(manager);
+  if (
+    existing &&
+    existing.sessionId === sessionId &&
+    existing.leafId === leafId &&
+    existing.entryCount === entryCount
+  ) {
+    return existing;
+  }
+  const fresh: SessionCache = { sessionId, leafId, entryCount };
+  sessionCaches.set(manager, fresh);
+  return fresh;
+}
 
 /** How `cwd` shows the working directory. */
 export type CwdStyle = "home" | "full" | "name";
@@ -16,7 +69,8 @@ export interface FooterState {
   ctx: Pick<ExtensionContext, "model" | "modelRegistry" | "sessionManager" | "getContextUsage">;
   footerData: Pick<ReadonlyFooterDataProvider, "getGitBranch" | "getAvailableProviderCount">;
   thinkingLevel: string;
-  autoCompact: boolean;
+  /** Reads the setting on demand, because settings can change between renders without an event. */
+  isAutoCompact: () => boolean;
 }
 
 /** The bare value of an item, before its format and color. */
@@ -81,7 +135,7 @@ export const itemReaders = {
   },
   // Pi colors the marker together with the context value.
   auto: ({ state, stats, contextColors }: ItemInput): ItemValue | undefined =>
-    state.autoCompact ? { text: "auto", color: _contextColor(stats, contextColors) } : undefined,
+    state.isAutoCompact() ? { text: "auto", color: _contextColor(stats, contextColors) } : undefined,
   experimental: ({ theme }: ItemInput) => _text(process.env.PI_EXPERIMENTAL === "1" ? theme.bold("xp") : undefined),
   provider: ({ state, style }: ItemInput) =>
     _text(
@@ -100,20 +154,49 @@ export const itemReaders = {
 export type BuiltinItem = keyof typeof itemReaders;
 
 /**
- * Reads the session values that the stats items share.
+ * Reads the session values that the stats items share, skipping unused work and caching per session revision.
  * @param state The session and model to read.
+ * @param options Which groups of stats the layout actually renders. Defaults to reading both.
  * @returns Usage totals over all entries of the session file, the cache hit rate of the latest response, and the
  *   context usage.
  */
-export function readStats(state: FooterState): SessionStats {
-  const stats: SessionStats = {
+export function readStats(state: FooterState, options: { usage?: boolean; context?: boolean } = {}): SessionStats {
+  const needUsage = options.usage ?? true;
+  const needContext = options.context ?? true;
+  const cache = needUsage || needContext ? _readSessionCache(state) : undefined;
+  let usageStats: UsageStats;
+  if (!needUsage) {
+    usageStats = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, latestCacheHitRate: undefined };
+  } else if (cache) {
+    cache.usage ??= _sumUsage(state);
+    usageStats = cache.usage;
+  } else {
+    usageStats = _sumUsage(state);
+  }
+  let context: ContextUsage | undefined;
+  if (needContext) {
+    // Under a virtual model, `getContextUsage` reads Pi's routed physical model, which can change
+    // after a catalog refresh without adding a session entry.
+    if (!cache || state.ctx.model?.api === "pi-virtual") {
+      context = state.ctx.getContextUsage();
+    } else {
+      if (!cache.context || cache.context.model !== state.ctx.model) {
+        cache.context = { model: state.ctx.model, value: state.ctx.getContextUsage() };
+      }
+      context = cache.context.value;
+    }
+  }
+  return { ...usageStats, context };
+}
+
+function _sumUsage(state: FooterState): UsageStats {
+  const stats: UsageStats = {
     input: 0,
     output: 0,
     cacheRead: 0,
     cacheWrite: 0,
     cost: 0,
     latestCacheHitRate: undefined,
-    context: state.ctx.getContextUsage(),
   };
   const add = (usage: Usage) => {
     stats.input += usage.input;
@@ -214,27 +297,43 @@ function _isSubscription(state: FooterState): boolean {
   );
 }
 
-/** Under a virtual model, pi shows the physical model of the latest successful response on the current branch. */
+/** Under a virtual model, pi shows the physical model of the latest successful response in active context. */
 function _readRoute(state: FooterState): string | undefined {
   if (state.ctx.model?.api !== "pi-virtual") {
     return undefined;
   }
-  const branch: SessionEntry[] = state.ctx.sessionManager.getBranch();
-  for (let index = branch.length - 1; index >= 0; index--) {
-    const entry = branch[index];
-    if (entry?.type !== "message" || entry.message.role !== "assistant") {
-      continue;
+  const cache = _readSessionCache(state);
+  let response: RouteResponse | null;
+  if (cache) {
+    if (cache.route === undefined) {
+      cache.route = _findRouteResponse(state) ?? null;
     }
-    const message = entry.message;
-    if (message.stopReason === "error" || message.stopReason === "aborted") {
-      continue;
-    }
-    // Pi shows no route when the response names a model that is not a physical model of the catalog.
-    const model = state.ctx.modelRegistry.find(message.provider, message.model);
-    if (!model || model.api === "pi-virtual") {
-      return undefined;
-    }
-    return message.thinkingLevel ? `${model.id} • ${message.thinkingLevel}` : model.id;
+    response = cache.route;
+  } else {
+    response = _findRouteResponse(state) ?? null;
   }
-  return undefined;
+  if (!response) {
+    return undefined;
+  }
+  // The catalog lookup is not cached, because a provider refresh changes it without a new session entry.
+  // Pi shows no route when the response names a model that is not a physical model of the catalog.
+  const model = state.ctx.modelRegistry.find(response.provider, response.model);
+  if (!model || model.api === "pi-virtual") {
+    return undefined;
+  }
+  return response.thinkingLevel ? `${model.id} • ${response.thinkingLevel}` : model.id;
+}
+
+function _findRouteResponse(state: FooterState): RouteResponse | undefined {
+  let response: RouteResponse | undefined;
+  const messages = state.ctx.sessionManager.buildSessionProjection().messages;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message?.role !== "assistant" || message.stopReason === "error" || message.stopReason === "aborted") {
+      continue;
+    }
+    response = { provider: message.provider, model: message.model, thinkingLevel: message.thinkingLevel };
+    break;
+  }
+  return response;
 }

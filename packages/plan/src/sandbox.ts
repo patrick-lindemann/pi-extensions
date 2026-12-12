@@ -1,7 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+const MAX_SYMLINK_DEPTH = 40;
 
 /** OS sandbox that can run a shell command with write access limited to some directories. */
 export type SandboxKind = "seatbelt" | "bwrap";
@@ -29,11 +33,10 @@ export function detectSandbox(platform: NodeJS.Platform = process.platform): San
  * @returns The OS temp directory and the configured directories that exist, as real paths without duplicates.
  */
 export function writableRoots(paths: readonly string[], cwd: string): string[] {
-  const home = homedir();
   const roots = new Set<string>();
   for (const path of [tmpdir(), ...paths]) {
-    const absolute = path === "~" || path.startsWith("~/") ? join(home, path.slice(1)) : resolve(cwd, path);
-    if (existsSync(absolute)) {
+    const absolute = _resolvePath(path, cwd);
+    if (absolute && existsSync(absolute)) {
       roots.add(realpathSync(absolute));
     }
   }
@@ -41,14 +44,35 @@ export function writableRoots(paths: readonly string[], cwd: string): string[] {
 }
 
 /**
+ * Resolves a tool path using the same normalization rules as Pi's `write` and `edit` tools.
+ * @param path The raw path from a tool call.
+ * @param cwd The directory that relative paths start from.
+ * @returns The resolved absolute path, or undefined when the path cannot be verified.
+ */
+export function resolveToolPath(path: string, cwd: string): string | undefined {
+  if (!path || path.includes("\0")) {
+    return undefined;
+  }
+  const normalized = path.replace(UNICODE_SPACES, " ");
+  return _resolvePath(normalized.startsWith("@") ? normalized.slice(1) : normalized, cwd);
+}
+
+/**
  * Checks whether a file path lies inside one of the writable roots.
  * @param path The path from a tool call, absolute or relative to `cwd`.
  * @param cwd The directory that relative paths start from.
  * @param roots Writable directories as real paths.
- * @returns True if the path, with symbolic links resolved, is inside a root.
+ * @returns True if the path, normalized like Pi's file tools with symbolic links resolved, is inside a root.
  */
 export function isWritablePath(path: string, cwd: string, roots: readonly string[]): boolean {
-  const target = _realPath(resolve(cwd, path));
+  const resolved = resolveToolPath(path, cwd);
+  if (!resolved) {
+    return false;
+  }
+  const target = _realPath(resolved);
+  if (!target) {
+    return false;
+  }
   return roots.some((root) => target === root || target.startsWith(root.endsWith(sep) ? root : root + sep));
 }
 
@@ -84,14 +108,81 @@ function _quote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-function _realPath(path: string): string {
-  // A new file does not exist yet, so the nearest existing parent decides where it lands.
-  if (existsSync(path)) {
-    return realpathSync(path);
+function _normalizeWindowsShellPath(filePath: string): string {
+  if (!filePath.startsWith("/") || filePath.startsWith("//") || filePath.includes("\\")) {
+    return filePath;
   }
+  const match = filePath.match(/^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i);
+  if (!match) {
+    return filePath;
+  }
+  const suffix = match[2]?.replaceAll("/", "\\");
+  return `${match[1].toUpperCase()}:\\${suffix ?? ""}`;
+}
+
+function _expandPath(input: string): string | undefined {
+  if (!input) {
+    return undefined;
+  }
+  let expanded = input;
+  if (process.platform === "win32") {
+    expanded = _normalizeWindowsShellPath(expanded);
+  }
+  const home = homedir();
+  if (expanded === "~") {
+    return home;
+  }
+  if (expanded.startsWith("~/") || (process.platform === "win32" && expanded.startsWith("~\\"))) {
+    return join(home, expanded.slice(2));
+  }
+  if (/^file:\/\//.test(expanded)) {
+    try {
+      return fileURLToPath(expanded);
+    } catch {
+      return undefined;
+    }
+  }
+  return expanded;
+}
+
+function _resolvePath(input: string, cwd: string): string | undefined {
+  const expanded = _expandPath(input);
+  const expandedCwd = _expandPath(cwd);
+  if (!expanded || !expandedCwd) {
+    return undefined;
+  }
+  return isAbsolute(expanded) ? resolve(expanded) : resolve(expandedCwd, expanded);
+}
+
+function _realPath(path: string, depth = 0): string | undefined {
+  if (depth > MAX_SYMLINK_DEPTH) {
+    return undefined;
+  }
+  try {
+    return realpathSync(path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR") {
+      return undefined;
+    }
+  }
+  try {
+    // A dangling symlink inside a writable root can still create a file outside when followed.
+    // Resolve relative targets against the parent's real path, matching how the OS follows them.
+    const target = readlinkSync(path);
+    const realParent = realpathSync(dirname(path));
+    return _realPath(resolve(realParent, target), depth + 1);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR" && code !== "EINVAL") {
+      return undefined;
+    }
+  }
+  // A new file does not exist yet, so the nearest existing parent decides where it lands.
   const parent = dirname(path);
   if (parent === path) {
     return path;
   }
-  return join(_realPath(parent), basename(path));
+  const realParent = _realPath(parent, depth);
+  return realParent === undefined ? undefined : join(realParent, basename(path));
 }

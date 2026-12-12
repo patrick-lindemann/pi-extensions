@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
-import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, ExtensionToolContext, Theme } from "@earendil-works/pi-coding-agent";
 import { applyColor, defaultConfig, formatStatus, loadConfig, parseConfig } from "../src/config.ts";
 import { registerExtension } from "../src/extension.ts";
 import type { SandboxKind } from "../src/sandbox.ts";
@@ -14,6 +14,16 @@ type RegisteredCommand = {
   handler: (args: string, ctx: ExtensionContext) => Promise<void>;
 };
 type RegisteredShortcut = { handler: (ctx: ExtensionContext) => Promise<void> };
+type RegisteredTool = {
+  name: string;
+  execute: (
+    toolCallId: string,
+    params: { command: string },
+    signal: AbortSignal | undefined,
+    onUpdate: unknown,
+    ctx: ExtensionToolContext,
+  ) => Promise<unknown>;
+};
 type BranchEntry = { type: string; customType?: string; data?: unknown };
 type SetupOptions = {
   config?: unknown;
@@ -23,6 +33,7 @@ type SetupOptions = {
   branch?: BranchEntry[];
   hasUI?: boolean;
   sandbox?: SandboxKind | null;
+  settings?: Partial<ReturnType<ExtensionAPI["getSettings"]>>;
 };
 
 function makeTheme(validColors = new Set(["dim", "warning", "accent", "success"])): Pick<Theme, "fg" | "style"> {
@@ -47,6 +58,7 @@ function setupExtension({
   branch = [],
   hasUI = true,
   sandbox = "seatbelt",
+  settings = {},
 }: SetupOptions = {}) {
   const dir = mkdtempSync(join(tmpdir(), "pi-plan-test-"));
   const configPath = join(dir, "plan.json");
@@ -67,6 +79,8 @@ function setupExtension({
   const flags = new Map<string, unknown>();
   const commands = new Map<string, RegisteredCommand>();
   const shortcuts = new Map<string, RegisteredShortcut>();
+  const tools = new Map<string, RegisteredTool>();
+  const executedCommands: string[] = [];
   const statuses: [string, string | undefined][] = [];
   const appendEntry = mock.fn((customType: string, data: unknown) => {
     branch.push({ type: "custom", customType, data });
@@ -84,6 +98,8 @@ function setupExtension({
     isProjectTrusted: () => trusted,
     sessionManager: {
       getBranch: () => branch,
+      getSessionId: () => "test-session",
+      getSessionFile: () => undefined,
     },
   } as unknown as ExtensionContext;
 
@@ -102,10 +118,41 @@ function setupExtension({
       registerShortcut: (key: string, options: RegisteredShortcut) => {
         shortcuts.set(key, options);
       },
+      registerTool: (tool: RegisteredTool) => {
+        tools.set(tool.name, tool);
+      },
+      getSettings: () => settings as ReturnType<ExtensionAPI["getSettings"]>,
       appendEntry,
     } as unknown as ExtensionAPI,
-    { configPath, detectSandbox: () => sandbox ?? undefined },
+    {
+      configPath,
+      detectSandbox: () => sandbox ?? undefined,
+      bashOperations: {
+        exec: async (command) => {
+          executedCommands.push(command);
+          return { exitCode: 0 };
+        },
+      },
+    },
   );
+
+  async function runBash(command: string) {
+    const event = { toolName: "bash", input: { command } };
+    const decision = await handlers.get("tool_call")?.(event, ctx);
+    if (decision && typeof decision === "object" && "block" in decision) {
+      return { blocked: decision as { block: true; reason: string } };
+    }
+    const tool = tools.get("bash");
+    assert.ok(tool);
+    const result = await tool.execute(
+      "call-1",
+      event.input,
+      undefined,
+      undefined,
+      ctx as unknown as ExtensionToolContext,
+    );
+    return { result, executed: executedCommands.at(-1) };
+  }
 
   return {
     ctx,
@@ -113,9 +160,12 @@ function setupExtension({
     flags,
     commands,
     shortcuts,
+    tools,
+    executedCommands,
     statuses,
     appendEntry,
     notify,
+    runBash,
     emit: (name: string, event: unknown = {}) => handlers.get(name)?.(event, ctx),
     cleanup: () => rmSync(dir, { recursive: true, force: true }),
   };
@@ -138,7 +188,7 @@ test("loadConfig returns defaults without warnings for missing files, merges fil
       globalPath,
       JSON.stringify({
         $schema: "https://example.com/plan.schema.json",
-        shortcut: "ctrl+n",
+        shortcuts: { toggle: "ctrl+n" },
         defaultMode: "plan",
         sandbox: { allowNetwork: false, writable: ["./a", 3] },
         rules: { prompt: "Plan only." },
@@ -147,7 +197,7 @@ test("loadConfig returns defaults without warnings for missing files, merges fil
     );
     const loadedGlobal = loadConfig([globalPath]);
     assert.deepEqual(loadedGlobal.config, {
-      shortcut: "ctrl+n",
+      shortcuts: { toggle: "ctrl+n" },
       defaultMode: "plan",
       sandbox: {
         ...defaultConfig.sandbox,
@@ -186,17 +236,17 @@ test("loadConfig returns defaults without warnings for missing files, merges fil
 
     const badFields = parseConfig({
       defaultMode: "other",
-      shortcut: "  ",
+      shortcuts: { toggle: "  " },
       sandbox: { writable: "x" },
       rules: { prompt: 42 },
     });
     assert.equal(badFields.config.defaultMode, "build");
-    assert.equal(badFields.config.shortcut, "ctrl+shift+m");
+    assert.equal(badFields.config.shortcuts.toggle, "ctrl+shift+m");
     assert.deepEqual(badFields.config.sandbox.writable, defaultConfig.sandbox.writable);
     assert.equal(badFields.config.rules.prompt, null);
     assert.equal(badFields.warnings.length, 4);
 
-    assert.equal(parseConfig({ shortcut: false }).config.shortcut, false);
+    assert.equal(parseConfig({ shortcuts: { toggle: false } }).config.shortcuts.toggle, false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -224,7 +274,7 @@ test("applyColor and formatStatus handle none, theme colors, hex, CSS names, unk
   );
 });
 
-test("extension registers default ctrl+shift+m shortcut and respects shortcut: false or custom key", () => {
+test("extension registers default ctrl+shift+m shortcut and respects shortcuts.toggle: false or custom key", () => {
   const def = setupExtension();
   try {
     assert.equal(def.shortcuts.has("ctrl+shift+m"), true);
@@ -235,14 +285,14 @@ test("extension registers default ctrl+shift+m shortcut and respects shortcut: f
     def.cleanup();
   }
 
-  const disabled = setupExtension({ config: { shortcut: false } });
+  const disabled = setupExtension({ config: { shortcuts: { toggle: false } } });
   try {
     assert.equal(disabled.shortcuts.size, 0);
   } finally {
     disabled.cleanup();
   }
 
-  const custom = setupExtension({ config: { shortcut: "ctrl+n" } });
+  const custom = setupExtension({ config: { shortcuts: { toggle: "ctrl+n" } } });
   try {
     assert.equal(custom.shortcuts.has("ctrl+n"), true);
   } finally {
@@ -310,7 +360,7 @@ test("toggling and explicit /mode args update footer, system prompt, and persist
   }
 });
 
-test("--plan flag starts in plan mode even when branch persisted build mode", async () => {
+test("--plan flag starts in plan mode and survives tree navigation to a branch without a saved mode", async () => {
   const run = setupExtension({
     planFlag: true,
     branch: [{ type: "custom", customType: "plan-mode", data: { enabled: false } }],
@@ -318,29 +368,52 @@ test("--plan flag starts in plan mode even when branch persisted build mode", as
   try {
     await run.emit("session_start");
     assert.deepEqual(run.statuses.at(-1), ["mode", "<warning>⏸ plan</warning>"]);
+
+    // Rewinding or navigating to a branch without a saved mode keeps the --plan startup fallback.
+    run.branch.length = 0;
+    await run.emit("session_tree");
+    assert.deepEqual(run.statuses.at(-1), ["mode", "<warning>⏸ plan</warning>"]);
+
+    // An explicit saved build mode on another branch still wins on tree navigation.
+    run.branch.push({ type: "custom", customType: "plan-mode", data: { enabled: false } });
+    await run.emit("session_tree");
+    assert.deepEqual(run.statuses.at(-1), ["mode", "<dim>▶ build</dim>"]);
   } finally {
     run.cleanup();
   }
 });
 
-test("plan mode runs bash in the sandbox without prompts and limits write and edit to writable directories", async () => {
-  const run = setupExtension({ planFlag: true, config: { sandbox: { writable: ["/usr"] } } });
+test("plan mode runs bash and shellCommandPrefix inside the sandbox and limits write and edit to writable directories", async () => {
+  const run = setupExtension({
+    planFlag: true,
+    config: { sandbox: { writable: ["/usr"] } },
+    settings: { shellCommandPrefix: "export FOO=1" },
+  });
   try {
     await run.emit("session_start");
-    const bash = { toolName: "bash", input: { command: "touch planprobe.txt" } };
-    assert.equal(await run.emit("tool_call", bash), undefined);
+    const { blocked, executed } = await run.runBash("touch planprobe.txt");
+    assert.equal(blocked, undefined);
+    assert.ok(executed);
     assert.match(
-      bash.input.command,
-      /^exec sandbox-exec -p '.*\(subpath "\/usr"\).*' "\$\{BASH:-bash\}" -c 'touch planprobe.txt'$/,
+      executed,
+      /^exec sandbox-exec -p '.*\(subpath "\/usr"\).*' "\$\{BASH:-bash\}" -c 'export FOO=1\ntouch planprobe\.txt'$/,
     );
-    assert.doesNotMatch(bash.input.command, /network-outbound/);
+    assert.doesNotMatch(executed, /network-outbound/);
 
     assert.equal(await run.emit("tool_call", { toolName: "read", input: { path: "a.ts" } }), undefined);
     assert.equal(await run.emit("tool_call", { toolName: "write", input: { path: "/usr/plan.md" } }), undefined);
-    for (const input of [{ path: "a.ts" }, { path: "/usr/../etc/hosts" }, { path: "/usrfoo/a.ts" }]) {
-      const blocked = (await run.emit("tool_call", { toolName: "edit", input })) as { block: boolean; reason: string };
-      assert.equal(blocked.block, true, input.path);
-      assert.match(blocked.reason, /build mode/);
+    for (const input of [
+      { path: "a.ts" },
+      { path: "/usr/../etc/hosts" },
+      { path: "/usrfoo/a.ts" },
+      { path: "@/etc/hosts" },
+      { path: "~/secret.txt" },
+      { path: "file:///etc/hosts" },
+      {},
+    ]) {
+      const decision = (await run.emit("tool_call", { toolName: "edit", input })) as { block: boolean; reason: string };
+      assert.equal(decision.block, true, JSON.stringify(input));
+      assert.match(decision.reason, /build mode/);
     }
 
     const sections: Record<string, string> = {};
@@ -352,12 +425,12 @@ test("plan mode runs bash in the sandbox without prompts and limits write and ed
     run.cleanup();
   }
 
-  const build = setupExtension();
+  const build = setupExtension({ settings: { shellCommandPrefix: "export FOO=1" } });
   try {
     await build.emit("session_start");
-    const bash = { toolName: "bash", input: { command: "touch planprobe.txt" } };
-    assert.equal(await build.emit("tool_call", bash), undefined);
-    assert.equal(bash.input.command, "touch planprobe.txt");
+    const { blocked, executed } = await build.runBash("touch planprobe.txt");
+    assert.equal(blocked, undefined);
+    assert.equal(executed, "export FOO=1\ntouch planprobe.txt");
     assert.equal(await build.emit("tool_call", { toolName: "write", input: { path: "a.ts" } }), undefined);
   } finally {
     build.cleanup();
@@ -387,9 +460,9 @@ test("plan config blocks tools and commands, cuts the network, replaces the prom
     };
     assert.match(command.reason, /"git push"/);
 
-    const bash = { toolName: "bash", input: { command: "ls" } };
-    assert.equal(await run.emit("tool_call", bash), undefined);
-    assert.match(bash.input.command, /\(deny network-outbound \(remote ip\)\)/);
+    const { executed } = await run.runBash("ls");
+    assert.ok(executed);
+    assert.match(executed, /\(deny network-outbound \(remote ip\)\)/);
 
     const sections: Record<string, string> = {};
     await run.emit("before_agent_start", { systemPromptOptions: { sections } });
@@ -415,9 +488,9 @@ test("project config overrides global config when trusted and config warnings no
 
     const tool = (await trusted.emit("tool_call", { toolName: "subagent", input: {} })) as { reason: string };
     assert.match(tool.reason, /subagent tool is blocked/);
-    const bash = { toolName: "bash", input: { command: "ls" } };
-    await trusted.emit("tool_call", bash);
-    assert.match(bash.input.command, /\(deny network-outbound \(remote ip\)\)/);
+    const { executed } = await trusted.runBash("ls");
+    assert.ok(executed);
+    assert.match(executed, /\(deny network-outbound \(remote ip\)\)/);
   } finally {
     trusted.cleanup();
   }
@@ -435,7 +508,40 @@ test("project config overrides global config when trusted and config warnings no
   }
 });
 
-test("without a sandbox, plan mode leaves bash unchanged, says so in the prompt, and warns once unless disabled", async () => {
+test("a trusted project's plan.json cannot change the sandbox", async () => {
+  const run = setupExtension({
+    planFlag: true,
+    config: { sandbox: { allowNetwork: false } },
+    projectConfig: { sandbox: { enabled: false, allowNetwork: true, unknownKey: 1 } },
+  });
+  try {
+    await run.emit("session_start");
+    assert.equal(run.notify.mock.callCount(), 1);
+    assert.match(run.notify.mock.calls[0].arguments[0], /`sandbox` in the project's \.pi\/plan\.json is ignored/);
+    const { executed } = await run.runBash("ls");
+    assert.ok(executed);
+    assert.match(executed, /sandbox-exec/);
+    assert.match(executed, /\(deny network-outbound \(remote ip\)\)/);
+  } finally {
+    run.cleanup();
+  }
+
+  // Setting `sandbox` to values matching the global config still emits one warning and no nested sandbox warnings.
+  const matching = setupExtension({
+    planFlag: true,
+    config: { sandbox: { enabled: true } },
+    projectConfig: { sandbox: { enabled: true } },
+  });
+  try {
+    await matching.emit("session_start");
+    assert.equal(matching.notify.mock.callCount(), 1);
+    assert.match(matching.notify.mock.calls[0].arguments[0], /`sandbox` in the project's \.pi\/plan\.json is ignored/);
+  } finally {
+    matching.cleanup();
+  }
+});
+
+test("without a sandbox, plan mode blocks bash when sandbox is enabled and allows it only when disabled", async () => {
   const run = setupExtension({ sandbox: null });
   try {
     await run.emit("session_start");
@@ -445,15 +551,17 @@ test("without a sandbox, plan mode leaves bash unchanged, says so in the prompt,
     await run.commands.get("mode")?.handler("build", run.ctx);
     await run.commands.get("mode")?.handler("plan", run.ctx);
     assert.equal(run.notify.mock.callCount(), 1);
-    assert.match(run.notify.mock.calls[0].arguments[0], /no OS sandbox/);
+    assert.match(run.notify.mock.calls[0].arguments[0], /no OS sandbox.*Bash is blocked/);
 
-    const bash = { toolName: "bash", input: { command: "touch planprobe.txt" } };
-    assert.equal(await run.emit("tool_call", bash), undefined);
-    assert.equal(bash.input.command, "touch planprobe.txt");
+    const { blocked } = await run.runBash("touch planprobe.txt");
+    assert.ok(blocked);
+    assert.equal(blocked.block, true);
+    assert.match(blocked.reason, /requires an OS sandbox/);
+    assert.equal(run.executedCommands.length, 0);
 
     const sections: Record<string, string> = {};
     await run.emit("before_agent_start", { systemPromptOptions: { sections } });
-    assert.match(sections["plan-mode"], /not sandboxed/);
+    assert.match(sections["plan-mode"], /Bash is blocked/);
   } finally {
     run.cleanup();
   }
@@ -461,11 +569,48 @@ test("without a sandbox, plan mode leaves bash unchanged, says so in the prompt,
   const quiet = setupExtension({ sandbox: null, planFlag: true, config: { sandbox: { enabled: false } } });
   try {
     await quiet.emit("session_start");
-    const bash = { toolName: "bash", input: { command: "ls" } };
-    await quiet.emit("tool_call", bash);
-    assert.equal(bash.input.command, "ls");
+    const { blocked, executed } = await quiet.runBash("ls");
+    assert.equal(blocked, undefined);
+    assert.equal(executed, "ls");
     assert.equal(quiet.notify.mock.callCount(), 0);
+    const sections: Record<string, string> = {};
+    await quiet.emit("before_agent_start", { systemPromptOptions: { sections } });
+    assert.match(sections["plan-mode"], /not sandboxed/);
   } finally {
     quiet.cleanup();
+  }
+});
+
+test("plan mode blocks powershell while the sandbox is enabled and treats it like bash when disabled", async () => {
+  const sandboxed = setupExtension({ planFlag: true });
+  try {
+    await sandboxed.emit("session_start");
+    const decision = (await sandboxed.emit("tool_call", {
+      toolName: "powershell",
+      input: { command: "Get-Date" },
+    })) as { block: true; reason: string };
+    assert.equal(decision.block, true);
+    assert.match(decision.reason, /powershell cannot run in the OS sandbox/);
+    const sections: Record<string, string> = {};
+    await sandboxed.emit("before_agent_start", { systemPromptOptions: { sections } });
+    assert.match(sections["plan-mode"], /powershell tool is blocked/);
+  } finally {
+    sandboxed.cleanup();
+  }
+
+  const open = setupExtension({
+    sandbox: null,
+    planFlag: true,
+    config: { sandbox: { enabled: false }, rules: { blockedCommands: ["rm "] } },
+  });
+  try {
+    await open.emit("session_start");
+    assert.equal(await open.emit("tool_call", { toolName: "powershell", input: { command: "Get-Date" } }), undefined);
+    const blocked = (await open.emit("tool_call", { toolName: "powershell", input: { command: "rm x" } })) as {
+      reason: string;
+    };
+    assert.match(blocked.reason, /commands that contain "rm " are blocked/);
+  } finally {
+    open.cleanup();
   }
 });

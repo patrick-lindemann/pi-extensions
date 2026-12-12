@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-11
+
+### Fixed
+
+- Applied `.pi/model-aliases.json` overrides and project agent files only in trusted sessions instead of reading project config at load time.
+- Preserved the physical provider anchor when selecting `alias/<name>` directly, and used Pi's `defaultProvider` setting (then `providerPresets.default`) on fresh `--model alias/<name>` startups.
+- Routed `direct` requests (such as summarization and extension calls) fresh from the active preset instead of reusing the previous assistant model. Keep the previous model only for continuations and retries.
+- Required Pi 1.0.0 or later as a peer dependency, so project config is never read on a host without project trust.
+- Documented that aliases listed only in `.pi/model-aliases.json` are not available to `pi --model`.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added
@@ -51,6 +61,7 @@
 - Tell the orchestrator in its system prompt which tiers exist and which model each uses, so that it picks a tier for `Agent` and workflow `agent()` calls.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/model-aliases
+[0.4.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.4.1/packages/model-aliases
 [0.4.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.4.0/packages/model-aliases
 [0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.3.0/packages/model-aliases
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.2.0/packages/model-aliases

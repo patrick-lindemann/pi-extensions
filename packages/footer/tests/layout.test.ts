@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 import { FooterComponent, initTheme, type Theme } from "@earendil-works/pi-coding-agent";
 import { parseColor, visibleWidth } from "@earendil-works/pi-tui";
 import { defaultConfig, parseConfig } from "../src/config.ts";
+import { registerExtension } from "../src/extension.ts";
 import type { FooterState } from "../src/items.ts";
 import { isKnownColor, renderLayout } from "../src/layout.ts";
 
@@ -21,6 +25,7 @@ interface MockModel {
 interface Scenario {
   entries: unknown[];
   branchEntries?: unknown[];
+  projectedMessages?: unknown[];
   model: MockModel | undefined;
   context: { percent: number | null; contextWindow: number } | undefined;
   thinkingLevel?: string;
@@ -458,16 +463,156 @@ test("formats cost, cacheHit and context with their decimals", () => {
       cwd: { decimals: 2 },
       cost: { decimals: -1 },
       cacheHit: { decimals: 1.5 },
-      context: { decimals: "2" },
+      context: { decimals: 101 },
     },
   });
   assert.deepEqual(invalid.config.items, { cwd: {}, cost: {}, cacheHit: {}, context: {} });
   assert.deepEqual(invalid.warnings, [
     "`items.cwd`.decimals is only for cost, cacheHit, context. It is skipped.",
-    "`items.cost`.decimals must be a whole number of 0 or more. It is skipped.",
-    "`items.cacheHit`.decimals must be a whole number of 0 or more. It is skipped.",
-    "`items.context`.decimals must be a whole number of 0 or more. It is skipped.",
+    "`items.cost`.decimals must be a whole number from 0 to 100. It is skipped.",
+    "`items.cacheHit`.decimals must be a whole number from 0 to 100. It is skipped.",
+    "`items.context`.decimals must be a whole number from 0 to 100. It is skipped.",
   ]);
+  // Boundary value 100 is accepted and does not throw in rendering.
+  const maxValid = parseConfig({ items: { cost: { decimals: 100 } } });
+  assert.deepEqual(maxValid.warnings, []);
+  assert.equal(maxValid.config.items.cost?.decimals, 100);
+});
+
+test("skips session scans when layout omits stats, caches totals across redraws, and drops compacted routes", () => {
+  let getEntriesCalls = 0;
+  let getContextCalls = 0;
+  const entries: unknown[] = [{ type: "message", message: { role: "assistant", usage: usage(100, 50, 0, 0, 0.01) } }];
+  let leafId = "e1";
+  const sessionManager = {
+    getCwd: () => "/project",
+    getSessionName: () => undefined,
+    getSessionId: () => "s-cache",
+    getLeafId: () => leafId,
+    getEntryCount: () => entries.length,
+    getEntries: () => {
+      getEntriesCalls++;
+      return entries;
+    },
+    getBranch: () => entries,
+    buildSessionProjection: () => ({ messages: [] }),
+  };
+  const state = {
+    ctx: {
+      model: reasoningModel,
+      modelRegistry: { isUsingOAuth: () => false, getProvider: () => undefined, find: () => undefined },
+      sessionManager,
+      getContextUsage: () => {
+        getContextCalls++;
+        return { percent: 10, contextWindow: 200_000 };
+      },
+    },
+    footerData: { getGitBranch: () => null, getAvailableProviderCount: () => 1 },
+    thinkingLevel: "high",
+    isAutoCompact: () => false,
+  } as unknown as FooterState;
+  const statuses = new Map([["mode", "plan"]]);
+
+  // Status-only layout does not scan entries or read context usage.
+  const statusOnly = parseConfig({ lines: [[["status:*"]]] }).config;
+  assert.deepEqual(renderLayout(statusOnly, state, statuses, theme, 80).map(stripVTControlCharacters), ["plan"]);
+  assert.equal(getEntriesCalls, 0);
+  assert.equal(getContextCalls, 0);
+
+  // Repeated renders with unchanged session reuse cached totals and context usage.
+  const withStats = parseConfig({ lines: [[["input", "context"]]] }).config;
+  renderLayout(withStats, state, statuses, theme, 80);
+  renderLayout(withStats, state, statuses, theme, 80);
+  assert.equal(getEntriesCalls, 1);
+  assert.equal(getContextCalls, 1);
+
+  // Appending a new entry invalidates the cache.
+  entries.push({ type: "message", message: { role: "assistant", usage: usage(200, 50, 0, 0, 0.02) } });
+  leafId = "e2";
+  const updated = renderLayout(withStats, state, statuses, theme, 80).map(stripVTControlCharacters);
+  assert.equal(getEntriesCalls, 2);
+  assert.equal(getContextCalls, 2);
+  assert.match(updated[0] ?? "", /↑300/);
+
+  // A route removed by compaction (still in raw branch, absent from projection) is not displayed.
+  const compactedScenario: Scenario = {
+    ...scenarios["virtual model with a route"],
+    projectedMessages: [],
+  };
+  const routeOnly = _render({ lines: [[["model", "route"]]] }, 80, { scenario: compactedScenario });
+  assert.deepEqual(routeOnly, ["auto"]);
+
+  // Under a virtual model, context usage refreshes when a catalog refresh resolves the routed model
+  // even though no new session entry was appended.
+  let virtualContext: { percent: number; contextWindow: number } | undefined;
+  const virtualState = {
+    ctx: {
+      model: { ...virtualModel, contextWindow: 0 },
+      modelRegistry: { isUsingOAuth: () => false, getProvider: () => undefined, find: () => undefined },
+      sessionManager,
+      getContextUsage: () => virtualContext,
+    },
+    footerData: { getGitBranch: () => null, getAvailableProviderCount: () => 1 },
+    thinkingLevel: "high",
+    isAutoCompact: () => false,
+  } as unknown as FooterState;
+  const contextOnly = parseConfig({ lines: [[["context"]]] }).config;
+  assert.deepEqual(renderLayout(contextOnly, virtualState, statuses, theme, 80).map(stripVTControlCharacters), [
+    "0.0%/0",
+  ]);
+  virtualContext = { percent: 25, contextWindow: 200_000 };
+  assert.deepEqual(renderLayout(contextOnly, virtualState, statuses, theme, 80).map(stripVTControlCharacters), [
+    "25.0%/200k",
+  ]);
+});
+
+test("reads Pi settings only when the layout renders auto", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pi-footer-"));
+  const previous = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = directory;
+  try {
+    const { state, statuses } = _build(scenarios["new session without reasoning"]);
+    for (const [item, expected] of [
+      ["cwd", 0],
+      ["auto", 1],
+    ] as const) {
+      await writeFile(join(directory, "footer.json"), JSON.stringify({ lines: [[[item]]] }));
+      let reads = 0;
+      let handler: ((event: unknown, ctx: unknown) => Promise<void>) | undefined;
+      let factory: ((tui: unknown, theme: unknown, data: unknown) => { render(width: number): string[] }) | undefined;
+      const pi = {
+        on: (_name: string, callback: typeof handler) => {
+          handler = callback;
+        },
+        getThinkingLevel: () => "off",
+        getSettings: () => {
+          reads++;
+          return {};
+        },
+      };
+      registerExtension(pi as unknown as Parameters<typeof registerExtension>[0]);
+      const ctx = {
+        ...state.ctx,
+        mode: "tui",
+        ui: { theme, notify() {}, setFooter: (made: typeof factory) => (factory = made) },
+      };
+      await handler?.({}, ctx);
+      const footer = factory?.({ requestRender() {} }, theme, {
+        ...state.footerData,
+        getExtensionStatuses: () => statuses,
+        onBranchChange: () => () => {},
+      });
+      footer?.render(80);
+      assert.equal(reads, expected, item);
+    }
+  } finally {
+    if (previous === undefined) {
+      delete process.env.PI_CODING_AGENT_DIR;
+    } else {
+      process.env.PI_CODING_AGENT_DIR = previous;
+    }
+    await rm(directory, { recursive: true });
+  }
 });
 
 test("shows the provider with alwaysShow although pi knows a single provider", () => {
@@ -523,6 +668,13 @@ function _render(
 }
 
 function _build(scenario: Scenario) {
+  const branchEntries = scenario.branchEntries ?? scenario.entries;
+  const projectedMessages =
+    scenario.projectedMessages ??
+    branchEntries.flatMap((entry) => {
+      const record = entry as { type?: string; message?: unknown };
+      return record.type === "message" && record.message ? [record.message] : [];
+    });
   const sessionManager = {
     getCwd: () => scenario.cwd ?? `${process.env.HOME}/work/project`,
     getSessionName: () => scenario.sessionName,
@@ -530,7 +682,8 @@ function _build(scenario: Scenario) {
     getLeafId: () => String(scenario.entries.length),
     getEntryCount: () => scenario.entries.length,
     getEntries: () => scenario.entries,
-    getBranch: () => scenario.branchEntries ?? scenario.entries,
+    getBranch: () => branchEntries,
+    buildSessionProjection: () => ({ messages: projectedMessages }),
   };
   const getContextUsage = () => scenario.context;
   const footerData = {
@@ -558,7 +711,7 @@ function _build(scenario: Scenario) {
     ctx: { model: scenario.model, modelRegistry, sessionManager, getContextUsage },
     footerData,
     thinkingLevel,
-    autoCompact: scenario.autoCompact !== false,
+    isAutoCompact: () => scenario.autoCompact !== false,
   } as unknown as FooterState;
   return {
     state,
