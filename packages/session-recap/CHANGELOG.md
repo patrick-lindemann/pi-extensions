@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
+### Changed
+
+- **Breaking:** Replaced `display.header`, `display.headerColor`, and `display.bodyColor` with `display.format` (default `"Recap: {text}"`, must include `{text}`) and `display.color` (default `"dim"`), rendering recaps as a single plain inline line.
+- **Breaking:** Removed private transcript mounting (`display.placement` values `"auto"` and `"transcript"`); recaps now render as Pi widgets (`"aboveEditor"` by default, or `"belowEditor"`) in both regular and fullscreen modes.
+- Raised default `maxTokens` from `256` to `1024` so reasoning models do not hit the output token cap while thinking.
+- When a configured model hits `maxTokens`, fall back to the session model; if manual `/recap` still hits `maxTokens`, show a hint to increase `maxTokens` instead of disappearing silently.
+- `Drafting recap…` and empty-session messages render without the `Recap:` prefix.
+
+### Fixed
+
+- Started `initialTask` lookup from Pi's compacted session projection instead of the raw branch, so compacted sessions do not pull pre-compaction prompts into recaps.
+- Cleared the recap widget on `/tree` navigation and compaction so stale recaps cannot stay visible on another branch.
+- Rejected `display.format` values that omit `{text}` and fell back to the default with a warning.
+- Kept `$&` and `$$` in recaps as written, and removed control characters from recap text.
+- Left focus reporting on at session end in fullscreen mode, which uses it itself.
+- Showed the recap even when the session file times cannot be read or restored.
+- Required Pi 1.8.0 or later as a peer dependency.
+
 ## [0.2.0] - 2026-12-10
 
 ### Changed
@@ -20,5 +40,6 @@
 - Set the model, prompt, triggers, context window and display options in `~/.pi/agent/session-recap.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/session-recap
+[0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-recap@0.3.0/packages/session-recap
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-recap@0.2.0/packages/session-recap
 [0.1.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-recap@0.1.0/packages/session-recap

@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-plan",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Plan mode for Pi: toggle between build and read-only plan mode with /mode or a shortcut, enforced by macOS sandbox-exec and Linux bubblewrap",
   "license": "MIT",
   "author": "Patrick Lindemann <45126533+patrick-lindemann@users.noreply.github.com>",
@@ -47,8 +47,8 @@
     ]
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-tui": "*"
+    "@earendil-works/pi-coding-agent": ">=1.0.0",
+    "@earendil-works/pi-tui": ">=1.0.0"
   },
   "dependencies": {
     "color-name": "^2.1.1"

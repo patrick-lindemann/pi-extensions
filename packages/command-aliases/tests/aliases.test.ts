@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mock, test } from "node:test";
+import { mock, type TestContext, test } from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type Aliases, deleteAlias, expandAlias, loadConfig, registerExtension, saveAlias } from "../src/extension.ts";
 
@@ -23,23 +23,47 @@ function writeConfig(content: unknown) {
 
 function startExtension(
   configOrPaths: unknown,
-  { mode = "tui", previous, rawPaths = false }: { mode?: string; previous?: EditorFactory; rawPaths?: boolean } = {},
+  {
+    mode = "tui",
+    previous,
+    rawPaths = false,
+    trusted = true,
+    cwd = process.cwd(),
+    existingCommands = [],
+  }: {
+    mode?: string;
+    previous?: EditorFactory;
+    rawPaths?: boolean;
+    trusted?: boolean;
+    cwd?: string;
+    existingCommands?: string[];
+  } = {},
 ) {
   const handlers = new Map<string, Handler>();
   const commands = new Map<string, RegisteredCommand>();
   let factory: EditorFactory | undefined;
   const notify = mock.fn();
-  const paths = rawPaths ? (configOrPaths as string | readonly string[]) : writeConfig(configOrPaths);
+  const paths =
+    configOrPaths === undefined
+      ? undefined
+      : rawPaths
+        ? (configOrPaths as string | readonly string[])
+        : writeConfig(configOrPaths);
   registerExtension(
     {
       on: (name: string, handler: Handler) => handlers.set(name, handler),
       registerCommand: (name: string, options: RegisteredCommand) => commands.set(name, options),
+      getCommands: () => [
+        ...existingCommands.map((name) => ({ name })),
+        ...[...commands.keys()].map((name) => ({ name })),
+      ],
     } as unknown as ExtensionAPI,
     paths,
   );
   const ctx = {
     mode,
-    cwd: process.cwd(),
+    cwd,
+    isProjectTrusted: () => trusted,
     ui: {
       notify,
       getEditorComponent: () => previous,
@@ -165,6 +189,9 @@ test("saveAlias and deleteAlias persist entries and preserve descriptions", () =
   assert.equal(deleteAlias(file, "fast"), true);
   assert.equal(deleteAlias(file, "missing"), false);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { aliases: {} });
+
+  // A plain object would store `__proto__` as its prototype and report a save that wrote nothing.
+  assert.throws(() => saveAlias(file, "__proto__", "model"), /invalid alias name/);
 });
 
 test("/command-aliases lists, sets, deletes aliases across scopes and updates live expansion", async () => {
@@ -219,4 +246,102 @@ test("/command-aliases lists, sets, deletes aliases across scopes and updates li
   assert.match(lastNotice(), /Deleted \/th \(global\)/);
   editor.onSubmit("/th");
   assert.deepEqual(submitted, ["/thinking high", "/thinking low", "/thinking high", "/th"]);
+});
+
+test("reserves /command-aliases in config and set, and warns when an alias shadows another command", async () => {
+  const loaded = loadConfig(writeConfig({ aliases: { "command-aliases": "quit", clear: "new" } }));
+  assert.deepEqual([...loaded.config.aliases], [["clear", { target: "new" }]]);
+  assert.match(loaded.warnings[0], /"\/command-aliases" is reserved/);
+
+  const file = writeConfig({ aliases: { model: "thinking high", custom: "new" } });
+  assert.throws(() => saveAlias(file, "command-aliases", "quit"), /"\/command-aliases" is reserved/);
+
+  const base: FakeEditor = {};
+  const { commands, notify, ctx } = startExtension(file, {
+    rawPaths: true,
+    previous: () => base,
+    existingCommands: ["custom"],
+  });
+  // Shadowing built-in /model and existing extension /custom warns without overwriting their commands.
+  assert.equal(commands.has("model"), false);
+  assert.equal(commands.has("custom"), false);
+  assert.equal(commands.has("command-aliases"), true);
+  const warnings = notify.mock.calls
+    .filter((call) => call.arguments[1] === "warning")
+    .map((call) => String(call.arguments[0]));
+  assert.ok(warnings.some((msg) => /\/model shadows existing command/.test(msg)));
+  assert.ok(warnings.some((msg) => /\/custom shadows existing command/.test(msg)));
+
+  const cmd = commands.get("command-aliases");
+  assert.ok(cmd);
+  await cmd.handler("set command-aliases quit", ctx);
+  assert.match(String(notify.mock.calls.at(-1)?.arguments[0]), /"\/command-aliases" is reserved/);
+
+  await cmd.handler("set quit new", ctx);
+  const afterSetWarnings = notify.mock.calls
+    .filter((call) => call.arguments[1] === "warning")
+    .map((call) => String(call.arguments[0]));
+  assert.ok(afterSetWarnings.some((msg) => /\/quit shadows existing command/.test(msg)));
+});
+
+test("applies project command-aliases only when the project is trusted", async (t: TestContext) => {
+  const agentDir = mkdtempSync(join(tmpdir(), "pi-cmd-agent-"));
+  const projectDir = mkdtempSync(join(tmpdir(), "pi-cmd-proj-"));
+  writeFileSync(join(agentDir, "command-aliases.json"), JSON.stringify({ aliases: { g: "new" } }));
+  mkdirSync(join(projectDir, ".pi"), { recursive: true });
+  writeFileSync(join(projectDir, ".pi", "command-aliases.json"), JSON.stringify({ aliases: { p: "quit" } }));
+
+  const prevAgentDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  t.after(() => {
+    if (prevAgentDir === undefined) {
+      delete process.env.PI_CODING_AGENT_DIR;
+    } else {
+      process.env.PI_CODING_AGENT_DIR = prevAgentDir;
+    }
+  });
+
+  const untrustedBase: FakeEditor = {};
+  const untrusted = startExtension(undefined, { cwd: projectDir, trusted: false, previous: () => untrustedBase });
+  assert.equal(untrusted.commands.has("g"), true);
+  assert.equal(untrusted.commands.has("p"), false);
+  const untrustedEditor = untrusted.getFactory()?.();
+  assert.ok(untrustedEditor);
+  const untrustedOut: string[] = [];
+  untrustedEditor.onSubmit = (text) => untrustedOut.push(text);
+  untrustedEditor.onSubmit("/g");
+  untrustedEditor.onSubmit("/p");
+  assert.deepEqual(untrustedOut, ["/new", "/p"]);
+
+  await untrusted.commands.get("command-aliases")?.handler("set --project x new", untrusted.ctx);
+  assert.match(String(untrusted.notify.mock.calls.at(-1)?.arguments[0]), /not trusted/);
+
+  const trustedBase: FakeEditor = {};
+  const trusted = startExtension(undefined, { cwd: projectDir, trusted: true, previous: () => trustedBase });
+  assert.equal(trusted.commands.has("g"), true);
+  assert.equal(trusted.commands.has("p"), true);
+  const trustedEditor = trusted.getFactory()?.();
+  assert.ok(trustedEditor);
+  const trustedOut: string[] = [];
+  trustedEditor.onSubmit = (text) => trustedOut.push(text);
+  trustedEditor.onSubmit("/p");
+  assert.deepEqual(trustedOut, ["/quit"]);
+});
+
+test("a new extension instance wraps an earlier instance's editor factory instead of keeping stale aliases", () => {
+  const base: FakeEditor = {};
+  const first = startExtension({ aliases: { g: "new" } }, { previous: () => base });
+  const firstFactory = first.getFactory();
+  assert.ok(firstFactory);
+
+  const second = startExtension({ aliases: { g: "quit" } }, { previous: firstFactory });
+  const secondFactory = second.getFactory();
+  assert.ok(secondFactory);
+  assert.notEqual(secondFactory, firstFactory);
+
+  const editor = secondFactory();
+  const submitted: string[] = [];
+  editor.onSubmit = (text) => submitted.push(text);
+  editor.onSubmit("/g");
+  assert.deepEqual(submitted, ["/quit"]);
 });

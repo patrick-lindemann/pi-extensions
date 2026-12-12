@@ -42,8 +42,8 @@ type TestCommand = {
 type Previous = NonNullable<ModelRouteRequest["previous"]>;
 type Failed = NonNullable<ModelRouteRequest["failed"]>;
 
-function makeModel(provider: string, id: string): Model<Api> {
-  return { provider, id } as unknown as Model<Api>;
+function makeModel(provider: string, id: string, api = "test-api"): Model<Api> {
+  return { provider, id, api } as unknown as Model<Api>;
 }
 
 const USER_REQUEST: ModelRouteRequest = {
@@ -91,12 +91,30 @@ function emit(handlers: Map<string, Handler>, name: string, event: unknown, ctx:
   return handler(event, ctx);
 }
 
-function startExtension(t: TestContext, config: unknown, agents?: Record<string, string>) {
-  const cwd = makeAgentDir(t, config, agents);
+function startExtension(
+  t: TestContext,
+  config: unknown,
+  agents?: Record<string, string>,
+  options: {
+    trusted?: boolean;
+    cwd?: string;
+    model?: Model<Api>;
+    defaultProvider?: string;
+  } = {},
+) {
+  const agentDir = makeAgentDir(t, config, agents);
+  const cwd = options.cwd ?? agentDir;
   const handlers = new Map<string, Handler>();
   const commands = new Map<string, TestCommand>();
   const routers = new Map<string, ExtensionVirtualModel["route"]>();
-  const entries: { type: "custom"; customType: string; data: unknown }[] = [];
+  const entries: {
+    type: string;
+    customType?: string;
+    data?: unknown;
+    provider?: string;
+    modelId?: string;
+    message?: unknown;
+  }[] = [];
   const unregistered: string[] = [];
   registerExtension({
     on: (name: string, handler: Handler) => handlers.set(name, handler),
@@ -104,10 +122,13 @@ function startExtension(t: TestContext, config: unknown, agents?: Record<string,
     unregisterVirtualModel: (provider: string, id: string) => unregistered.push(`${provider}/${id}`),
     registerCommand: (name: string, command: unknown) => commands.set(name, command as TestCommand),
     appendEntry: (customType: string, data: unknown) => entries.push({ type: "custom", customType, data }),
+    getSettings: () => ({ defaultProvider: options.defaultProvider }),
   } as unknown as ExtensionAPI);
   const notify = mock.fn();
   const ctx = makeContext("claude-code", undefined, {
+    ...(options.model ? { model: options.model } : {}),
     cwd,
+    isProjectTrusted: () => options.trusted ?? true,
     ui: { notify },
     sessionManager: { getBranch: () => entries },
   });
@@ -522,4 +543,149 @@ test("supports alias descriptions, prompt false/custom, onMissingAlias error and
   const silentSections: Record<string, string> = { "model-aliases": "old" };
   emit(silent.handlers, "before_agent_start", { systemPromptOptions: { sections: silentSections } }, silent.ctx);
   assert.equal(silentSections["model-aliases"], undefined);
+});
+
+test("routeAlias resolves direct requests fresh and keeps previous model only for continuation and retry", async (t) => {
+  makeAgentDir(t, CONFIG);
+  const { config } = loadConfig();
+  const ctx = makeContext("claude-code");
+  const previous: Previous = { model: makeModel("antigravity", "gemini-4-carbon"), thinkingLevel: "high" };
+
+  const direct = await routeAlias(config, undefined, "fast", { ...USER_REQUEST, reason: "direct", previous }, ctx);
+  assert.equal(direct.model.id, "claude-haiku-5-5");
+  assert.equal(direct.thinkingLevel, "low");
+
+  const continuation = await routeAlias(
+    config,
+    undefined,
+    "fast",
+    { ...USER_REQUEST, reason: "continuation", previous },
+    ctx,
+  );
+  assert.equal(continuation.model.id, "gemini-4-carbon");
+  assert.equal(continuation.thinkingLevel, "high");
+
+  const failed: Failed = {
+    model: makeModel("opencode-go", "glm-5.4"),
+    thinkingLevel: "medium",
+    message: {} as Failed["message"],
+  };
+  const retry = await routeAlias(
+    config,
+    undefined,
+    "fast",
+    { ...USER_REQUEST, reason: "retry", previous, failed },
+    ctx,
+  );
+  assert.equal(retry.model.id, "glm-5.4");
+  assert.equal(retry.thinkingLevel, "medium");
+
+  // A virtual session model with pi-virtual API cannot stand in as fallback.
+  const virtualCtx = makeContext("alias", undefined, {
+    model: makeModel("alias", "fast", "pi-virtual"),
+    ui: { notify: mock.fn() },
+  });
+  await assert.rejects(
+    async () =>
+      await routeAlias({ ...config, providerPresets: new Map() }, undefined, "fast", USER_REQUEST, virtualCtx),
+    /cannot stand in/,
+  );
+});
+
+test("selecting alias/fast keeps the physical provider anchor across model switches, resume, and startup", async (t) => {
+  const noDefault = {
+    ...CONFIG,
+    providerPresets: { "claude-code": "claude" },
+  };
+  const ext = startExtension(t, noDefault);
+  emit(ext.handlers, "session_start", {}, ext.ctx);
+
+  // Switching from claude-code to alias/fast keeps claude-code as the anchor.
+  const aliasFast = makeModel("alias", "fast", "pi-virtual");
+  emit(ext.handlers, "model_select", { model: aliasFast, previousModel: ext.ctx.model, source: "set" }, ext.ctx);
+  const virtualCtx = { ...ext.ctx, model: aliasFast } as ExtensionContext;
+  const router = ext.routers.get("fast");
+  assert.ok(router);
+  const routed = await router(USER_REQUEST, virtualCtx);
+  assert.equal(routed.model.id, "claude-haiku-5-5");
+
+  await ext.commands.get("model-aliases")?.handler("show", virtualCtx);
+  assert.match(String(ext.notify.mock.calls.at(-1)?.arguments[0]), /^Preset claude \(default for claude-code\)/);
+
+  // Reading or routing with another physical context must not overwrite the session's stored anchor.
+  const otherCtx = { ...ext.ctx, model: makeModel("antigravity", "gemini-4-carbon") } as ExtensionContext;
+  await ext.commands.get("model-aliases")?.handler("show", otherCtx);
+  assert.equal((await router(USER_REQUEST, virtualCtx)).model.id, "claude-haiku-5-5");
+  ext.shutdown();
+
+  // Startup with --model alias/fast and no prior physical model uses settings.defaultProvider, else providerPresets.default.
+  const fromSettings = startExtension(t, noDefault, undefined, {
+    model: aliasFast,
+    defaultProvider: "claude-code",
+  });
+  emit(fromSettings.handlers, "session_start", {}, fromSettings.ctx);
+  const fromSettingsRouter = fromSettings.routers.get("fast");
+  assert.ok(fromSettingsRouter);
+  assert.equal((await fromSettingsRouter(USER_REQUEST, fromSettings.ctx)).model.id, "claude-haiku-5-5");
+  fromSettings.shutdown();
+
+  // Resuming a session on alias/fast reads the physical model_change anchor from the branch.
+  const resumed = startExtension(t, noDefault, undefined, { model: aliasFast });
+  resumed.entries.push(
+    { type: "model_change", provider: "claude-code", modelId: "claude-opus-5-5" },
+    { type: "model_change", provider: "alias", modelId: "fast" },
+    {
+      type: "message",
+      message: { role: "assistant", provider: "opencode-go", model: "glm-5.4", stopReason: "stop" },
+    },
+  );
+  emit(resumed.handlers, "session_start", {}, resumed.ctx);
+  const resumedRouter = resumed.routers.get("fast");
+  assert.ok(resumedRouter);
+  assert.equal((await resumedRouter(USER_REQUEST, resumed.ctx)).model.id, "claude-haiku-5-5");
+});
+
+test("project model-aliases config and project agents apply only in trusted sessions", async (t) => {
+  const projectDir = mkdtempSync(join(tmpdir(), "pi-model-aliases-proj-"));
+  mkdirSync(join(projectDir, ".pi", "agents"), { recursive: true });
+  writeFileSync(
+    join(projectDir, ".pi", "model-aliases.json"),
+    JSON.stringify({
+      aliases: ["fast", "balanced", "strong", "custom"],
+      presets: {
+        claude: {
+          fast: { provider: "opencode-go", model: "glm-5.3-flash" },
+          custom: { provider: "opencode-go", model: "glm-5.4" },
+        },
+      },
+    }),
+  );
+  writeFileSync(join(projectDir, ".pi", "agents", "helper.md"), "---\nname: helper\nalias: strong\n---\nBody\n");
+
+  const untrusted = startExtension(t, CONFIG, undefined, { cwd: projectDir, trusted: false });
+  emit(untrusted.handlers, "session_start", {}, untrusted.ctx);
+  assert.equal(untrusted.routers.has("custom"), false);
+  const untrustedFast = untrusted.routers.get("fast");
+  assert.ok(untrustedFast);
+  assert.equal((await untrustedFast(USER_REQUEST, untrusted.ctx)).model.id, "claude-haiku-5-5");
+  const untrustedCall = {
+    toolName: "Agent",
+    input: { subagent_type: "helper" } as { subagent_type: string; model?: string },
+  };
+  emit(untrusted.handlers, "tool_call", untrustedCall, untrusted.ctx);
+  assert.equal(untrustedCall.input.model, "alias/balanced");
+  untrusted.shutdown();
+
+  const trusted = startExtension(t, CONFIG, undefined, { cwd: projectDir, trusted: true });
+  emit(trusted.handlers, "session_start", {}, trusted.ctx);
+  assert.equal(trusted.routers.has("custom"), true);
+  const trustedFast = trusted.routers.get("fast");
+  assert.ok(trustedFast);
+  assert.equal((await trustedFast(USER_REQUEST, trusted.ctx)).model.id, "glm-5.3-flash");
+  const trustedCall = {
+    toolName: "Agent",
+    input: { subagent_type: "helper" } as { subagent_type: string; model?: string },
+  };
+  emit(trusted.handlers, "tool_call", trustedCall, trusted.ctx);
+  assert.equal(trustedCall.input.model, "alias/strong");
 });

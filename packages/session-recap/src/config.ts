@@ -4,7 +4,7 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
 const MODEL_NAME = /^[^/\s]+\/\S.*$/;
 const MIN_SECONDS = 5;
-const PLACEMENTS = ["auto", "aboveEditor", "belowEditor", "transcript"] as const;
+const PLACEMENTS = ["aboveEditor", "belowEditor"] as const;
 
 export type Placement = (typeof PLACEMENTS)[number];
 
@@ -25,9 +25,8 @@ export type ContextConfig = {
 };
 
 export type DisplayConfig = {
-  header: string;
-  headerColor: string;
-  bodyColor: string;
+  format: string;
+  color: string;
   placement: Placement;
   showStatus: boolean;
 };
@@ -45,7 +44,7 @@ export type Config = {
 
 export const defaultConfig: Config = {
   model: null,
-  maxTokens: 256,
+  maxTokens: 1024,
   prompt: null,
   triggers: {
     enabled: true,
@@ -62,10 +61,9 @@ export const defaultConfig: Config = {
     includeSummary: true,
   },
   display: {
-    header: "recap",
-    headerColor: "accent",
-    bodyColor: "dim",
-    placement: "auto",
+    format: "Recap: {text}",
+    color: "dim",
+    placement: "aboveEditor",
     showStatus: true,
   },
 };
@@ -81,7 +79,7 @@ const KNOWN_TRIGGERS = new Set([
   "minAssistantWords",
 ]);
 const KNOWN_CONTEXT = new Set(["recentMessages", "includeInitialTask", "includeSummary"]);
-const KNOWN_DISPLAY = new Set(["header", "headerColor", "bodyColor", "placement", "showStatus"]);
+const KNOWN_DISPLAY = new Set(["format", "color", "placement", "showStatus"]);
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -210,13 +208,17 @@ export function loadConfig(path = join(getAgentDir(), "session-recap.json")): { 
       warnings.push(`"display" must be an object`);
     } else {
       warnUnknown(data.display, KNOWN_DISPLAY, "display", warnings);
-      for (const key of ["header", "headerColor", "bodyColor"] as const) {
-        const value = data.display[key];
-        if (typeof value === "string" && value.trim() !== "") {
-          config.display[key] = value;
-        } else if (value !== undefined) {
-          warnings.push(`"display.${key}" must be a non-empty string, not ${JSON.stringify(value)}`);
-        }
+      const format = data.display.format;
+      if (typeof format === "string" && format.trim() !== "" && format.includes("{text}")) {
+        config.display.format = format;
+      } else if (format !== undefined) {
+        warnings.push(`"display.format" must be a non-empty string containing "{text}", not ${JSON.stringify(format)}`);
+      }
+      const color = data.display.color;
+      if (typeof color === "string" && color.trim() !== "") {
+        config.display.color = color;
+      } else if (color !== undefined) {
+        warnings.push(`"display.color" must be a non-empty string, not ${JSON.stringify(color)}`);
       }
       const placement = data.display.placement;
       if (typeof placement === "string" && PLACEMENTS.includes(placement as Placement)) {

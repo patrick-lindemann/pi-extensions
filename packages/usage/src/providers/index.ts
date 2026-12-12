@@ -39,7 +39,7 @@ export const builtinProviders: readonly UsageProvider[] = [
 /** A provider selected for a Pi provider ID, with the endpoints that the configuration sets. */
 export interface ResolvedProvider {
   provider: UsageProvider;
-  /** The exact Pi provider ID when it has its own endpoint override, otherwise the family ID. */
+  /** The exact Pi provider ID, so distinct accounts of one family keep separate caches and tabs. */
   cacheKey: string;
   endpoints?: readonly string[];
 }
@@ -62,7 +62,7 @@ export function resolveProvider(
   if (builtin) {
     return {
       provider: builtin,
-      cacheKey: exact ? id : builtin.id,
+      cacheKey: id,
       endpoints: exact ?? settings.get(builtin.id)?.endpoints,
     };
   }

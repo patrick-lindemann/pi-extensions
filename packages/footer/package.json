@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-footer",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Customizable footer and status line for Pi: arrange built-in stats, git branch, context usage, model, and extension statuses across lines and columns with custom formats, colors, and priorities",
   "license": "MIT",
   "author": "Patrick Lindemann <45126533+patrick-lindemann@users.noreply.github.com>",
@@ -47,8 +47,8 @@
     "image": "https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/footer/docs/screenshot.png"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*",
-    "@earendil-works/pi-tui": "*"
+    "@earendil-works/pi-coding-agent": ">=1.0.0",
+    "@earendil-works/pi-tui": ">=1.0.0"
   },
   "dependencies": {
     "color-name": "^2.1.1"

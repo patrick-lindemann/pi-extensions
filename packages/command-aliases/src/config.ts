@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
+export const MANAGEMENT_COMMAND = "command-aliases";
+
 const ALIAS_NAME = /^[^\s/]+$/;
 const TARGET_COMMAND = /^[^\s/]+(?:\s+[\s\S]+)?$/;
 const KNOWN_TOP_KEYS = new Set(["$schema", "aliases"]);
@@ -22,18 +24,25 @@ export const defaultConfig: Config = {
   aliases: new Map(),
 };
 
-/** Returns the ordered config file paths to read: global first, then project-local. */
-export function resolveConfigPaths(paths?: string | readonly string[], cwd = process.cwd()): string[] {
-  if (paths === undefined) {
-    return [join(getAgentDir(), "command-aliases.json"), join(cwd, ".pi", "command-aliases.json")];
+/**
+ * Returns the ordered config file paths to read: global first, then project-local when trusted.
+ * @param paths Explicit path(s) override, or undefined for Pi's default locations.
+ * @param cwd Project directory for `.pi/command-aliases.json`.
+ * @param trusted Whether the project is trusted to supply `.pi/command-aliases.json`.
+ */
+export function resolveConfigPaths(paths?: string | readonly string[], cwd?: string, trusted = false): string[] {
+  if (paths !== undefined) {
+    return typeof paths === "string" ? [paths] : [...paths];
   }
-  return typeof paths === "string" ? [paths] : [...paths];
+  const globalPath = join(getAgentDir(), "command-aliases.json");
+  return trusted && cwd ? [globalPath, join(cwd, ".pi", "command-aliases.json")] : [globalPath];
 }
 
 /** Strips an optional leading `/` and returns the alias name if valid, else `undefined`. */
 export function normalizeAliasName(raw: string): string | undefined {
   const alias = raw.trim().replace(/^\//, "");
-  return ALIAS_NAME.test(alias) ? alias : undefined;
+  // A plain object stores `__proto__` as its prototype, so the alias would be silently lost.
+  return ALIAS_NAME.test(alias) && alias !== "__proto__" ? alias : undefined;
 }
 
 /** Strips an optional leading `/` and returns the target command if valid, else `undefined`. */
@@ -72,6 +81,9 @@ export function saveAlias(filePath: string, rawAlias: string, rawTarget: string)
   const alias = normalizeAliasName(rawAlias);
   if (!alias) {
     throw new Error(`invalid alias name ${JSON.stringify(rawAlias)}`);
+  }
+  if (alias === MANAGEMENT_COMMAND) {
+    throw new Error(`alias "/${MANAGEMENT_COMMAND}" is reserved`);
   }
   const target = normalizeTargetCommand(rawTarget);
   if (!target) {
@@ -214,6 +226,10 @@ export function loadConfig(paths: string | readonly string[] = resolveConfigPath
       const alias = key.replace(/^\//, "");
       if (!ALIAS_NAME.test(alias)) {
         warnings.push(`skipped alias ${JSON.stringify(key)} -> ${JSON.stringify(value)}`);
+        continue;
+      }
+      if (alias === MANAGEMENT_COMMAND) {
+        warnings.push(`skipped alias ${JSON.stringify(key)}: "/${MANAGEMENT_COMMAND}" is reserved`);
         continue;
       }
       const parsed = parseEntry(key, value, warnings);
