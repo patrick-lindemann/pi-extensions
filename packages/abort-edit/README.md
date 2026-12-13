@@ -27,7 +27,7 @@ pi --no-extensions -e npm:@patrick-lindemann/pi-abort-edit
 
 The extension runs `/abort-edit-rewind` internally after cancellation. It marks the branch so the interrupted turn stays out of context even after you resume. You don't need to bind a key.
 
-For `/clear` and `/exit` too, see [shortcuts for people switching to Pi](https://github.com/patrick-lindemann/pi-extensions/blob/main/examples/shortcuts.md).
+For `/clear` and `/exit` too, see [shortcuts for people switching to Pi](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/command-aliases/examples/shortcuts.md).
 
 ## Configuration
 

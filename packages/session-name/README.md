@@ -27,7 +27,7 @@ To try it for one session without other extensions:
 pi --no-extensions -e npm:@patrick-lindemann/pi-session-name
 ```
 
-To see a summary when you reopen the session, [pair titles with pi-session-recap](https://github.com/patrick-lindemann/pi-extensions/blob/main/examples/sessions.md).
+To see a summary when you reopen the session, [pair titles with pi-session-recap](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/session-recap/examples/sessions.md).
 
 ## Configuration
 

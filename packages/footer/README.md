@@ -9,7 +9,7 @@ Put the branch on the left and the model on the right, or give subscription limi
 
 ![Five Pi footer layouts for a narrow terminal, quotas, session titles, API cost and model routing](https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/footer/docs/demo.gif)
 
-[Compare the layouts and copy the JSON](https://github.com/patrick-lindemann/pi-extensions/tree/main/examples/footer). The quota comes from [pi-usage](https://www.npmjs.com/package/@patrick-lindemann/pi-usage). Without a config file, the extension follows [Pi](https://pi.dev)'s default layout.
+[Compare the layouts and copy the JSON](https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/footer/examples). The quota comes from [pi-usage](https://www.npmjs.com/package/@patrick-lindemann/pi-usage). Without a config file, the extension follows [Pi](https://pi.dev)'s default layout.
 
 ## Install
 

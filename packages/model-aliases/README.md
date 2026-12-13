@@ -11,7 +11,7 @@ Use `alias/fast` for code searches and `alias/strong` for reviews. When you want
 pi install npm:@patrick-lindemann/pi-model-aliases
 ```
 
-Start with [the two-preset example](https://github.com/patrick-lindemann/pi-extensions/blob/main/examples/subagents.md#set-the-two-targets). Check the model IDs against `pi --list-models`, save the settings in `~/.pi/agent/model-aliases.json` and run `/reload`. You can use the aliases in Pi without installing a subagent extension.
+Start with [the two-preset example](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/model-aliases/examples/subagents.md#set-the-two-targets). Check the model IDs against `pi --list-models`, save the settings in `~/.pi/agent/model-aliases.json` and run `/reload`. You can use the aliases in Pi without installing a subagent extension.
 
 ![The review preset switches strong from Claude Sonnet to Codex without changing fast.](https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/model-aliases/docs/demo.gif)
 
@@ -37,7 +37,7 @@ When you select `alias/<name>` directly with `/model`, preset selection keeps th
 
 ## Subagents
 
-For model routing by role, give each agent an alias such as `fast` or `strong`. With [pi-subagents](https://github.com/tintinweb/pi-subagents), you can [assign different models to two agents](https://github.com/patrick-lindemann/pi-extensions/blob/main/examples/subagents.md). The parent model sees a list of active aliases, targets and descriptions in its system prompt. Subagents don't receive that list.
+For model routing by role, give each agent an alias such as `fast` or `strong`. With [pi-subagents](https://github.com/tintinweb/pi-subagents), you can [assign different models to two agents](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/model-aliases/examples/subagents.md). The parent model sees a list of active aliases, targets and descriptions in its system prompt. Subagents don't receive that list.
 
 For an `Agent` tool call, the subagent's alias comes from the first rule that matches:
 

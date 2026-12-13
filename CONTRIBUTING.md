@@ -23,7 +23,7 @@ Work on `develop` or on a branch from it, and open pull requests into `develop`.
 
 ## Examples and demos
 
-Keep copyable settings in `examples/`. The tests in `tests/examples.test.ts` load them with the same parsers as the extensions. If you change a layout or preset, check the corresponding preview too.
+Keep copyable settings in each package's `examples/` directory. The tests in `tests/examples.test.ts` load them with the same parsers as the extensions. If you change a layout or preset, check the corresponding preview too.
 
 Each package uses `docs/demo.gif` for both the Pi gallery and its README. Use the same absolute `raw.githubusercontent.com` URL in both places. The npm tarballs omit `docs/`, so relative image links break in readers that resolve paths inside the package. Keep existing image URLs working for older releases.
 

@@ -10,9 +10,9 @@ Run `/usage` and press Tab to switch between your plans. [Supported providers](p
 
 [Pi](https://pi.dev)'s standard footer shows the active provider's quota. With [pi-footer](packages/footer), you can give it a line of its own:
 
-![Pi footer with the project and model on the first line and five-hour and weekly limits beside context usage on the second](examples/footer/limits.png)
+![Pi footer with the project and model on the first line and five-hour and weekly limits beside context usage on the second](packages/footer/examples/limits.png)
 
-[Set up this layout](examples/footer/README.md#subscription-limits) or [compare all five](examples/footer).
+[Set up this layout](packages/footer/examples/README.md#subscription-limits) or [compare all five](packages/footer/examples).
 
 ## Pick an extension
 
@@ -31,9 +31,9 @@ Run the install command in your shell, then `/reload` in Pi. Keep `@patrick-lind
 
 ## Set up a workflow
 
-- [Keep your Claude Code and Codex shortcuts in Pi](examples/shortcuts.md). Start with `/clear` and `/exit`, then bring back an interrupted prompt with Esc.
-- [Use a smaller model for code searches and a stronger one for review](examples/subagents.md). Change models in one file instead of editing every agent.
-- [Find a session and pick up where you left off](examples/sessions.md). Give sessions short titles and ask for a recap when you need one.
+- [Keep your Claude Code and Codex shortcuts in Pi](packages/command-aliases/examples/shortcuts.md). Start with `/clear` and `/exit`, then bring back an interrupted prompt with Esc.
+- [Use a smaller model for code searches and a stronger one for review](packages/model-aliases/examples/subagents.md). Change models in one file instead of editing every agent.
+- [Find a session and pick up where you left off](packages/session-recap/examples/sessions.md). Give sessions short titles and ask for a recap when you need one.
 - [Check what plan mode can write](packages/plan#how-plan-mode-works). See what the OS sandbox covers on macOS and Linux.
 
 For tests, compatibility checks and releases, see [Contributing](CONTRIBUTING.md).

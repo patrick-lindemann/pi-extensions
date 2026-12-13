@@ -19,7 +19,7 @@ Run `/reload` in Pi, then `/usage`. The extension uses your [existing provider c
 
 ## Show limits in the footer
 
-The standard footer works as is. To see the five-hour and weekly windows together or move them to their own row with [pi-footer](https://www.npmjs.com/package/@patrick-lindemann/pi-footer), [copy the layout and provider settings](https://github.com/patrick-lindemann/pi-extensions/blob/main/examples/footer/README.md#subscription-limits).
+The standard footer works as is. To see the five-hour and weekly windows together or move them to their own row with [pi-footer](https://www.npmjs.com/package/@patrick-lindemann/pi-footer), [copy the layout and provider settings](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/footer/examples/README.md#subscription-limits).
 
 `pi-usage` registers two public status keys that appear on Pi's status line (or anywhere a footer extension places them):
 

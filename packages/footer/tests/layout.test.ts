@@ -389,7 +389,7 @@ test("wraps whole statuses, then long colored readings within the configured row
 });
 
 test("the compact example keeps model, context, mode and limits in narrow panes", async () => {
-  const layout = JSON.parse(await readFile(new URL("../../../examples/footer/compact.json", import.meta.url), "utf8"));
+  const layout = JSON.parse(await readFile(new URL("../examples/compact.json", import.meta.url), "utf8"));
   const scenario: Scenario = {
     ...scenarios["busy session"],
     cwd: "/work/subscription-reporting",

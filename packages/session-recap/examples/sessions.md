@@ -9,15 +9,15 @@ pi install npm:@patrick-lindemann/pi-session-recap
 
 Start a new session. Ask a question like “Why did order 421 get two receipts after a retry?” The first prompt starts a separate title request in the background. The title appears in the footer and in `/resume`.
 
-![The first prompt becomes the session title Fix duplicate receipts while Pi works on the reply.](../packages/session-name/docs/demo.gif)
+![The first prompt becomes the session title Fix duplicate receipts while Pi works on the reply.](../../session-name/docs/demo.gif)
 
 If the task changes, run `/auto-name max 3 words` to get a new title, or `/name Fix receipt retries` to choose one yourself.
 
 ## Recap only when you ask
 
-By default, [pi-session-recap](../packages/session-recap) can generate a summary while you're away or when you reopen a session. For manual recaps only, save [session-recap.json](session-recap.json) as `~/.pi/agent/session-recap.json`. If you already have settings, set `triggers.enabled` to `false` and keep the rest. Run `/reload`, then `/recap` after a reply.
+By default, [pi-session-recap](..) can generate a summary while you're away or when you reopen a session. For manual recaps only, save [session-recap.json](session-recap.json) as `~/.pi/agent/session-recap.json`. If you already have settings, set `triggers.enabled` to `false` and keep the rest. Run `/reload`, then `/recap` after a reply.
 
-![The recap suggests testing two requests with the same order ID.](../packages/session-recap/docs/demo.gif)
+![The recap suggests testing two requests with the same order ID.](../docs/demo.gif)
 
 The recap stays above the editor until you submit your next message. It doesn't become part of the chat sent with that message.
 

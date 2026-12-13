@@ -9,20 +9,20 @@ import { findGaps, findTarget, loadConfig as loadModels } from "../packages/mode
 import { loadConfig as loadRecap } from "../packages/session-recap/src/config.ts";
 import { loadConfig as loadUsage } from "../packages/usage/src/config/config.ts";
 
-const examples = join(import.meta.dirname, "../examples");
+const packages = join(import.meta.dirname, "../packages");
 
 test("the example settings load without warnings", async () => {
-  assert.deepEqual(loadCommands(join(examples, "command-aliases.json")).warnings, []);
-  assert.deepEqual(loadRecap(join(examples, "session-recap.json")).warnings, []);
-  assert.deepEqual((await loadUsage(join(examples, "usage.json"))).warnings, []);
-  for (const file of readdirSync(join(examples, "footer")).filter((name) => name.endsWith(".json"))) {
-    const layout = JSON.parse(readFileSync(join(examples, "footer", file), "utf8"));
+  assert.deepEqual(loadCommands(join(packages, "command-aliases/examples/command-aliases.json")).warnings, []);
+  assert.deepEqual(loadRecap(join(packages, "session-recap/examples/session-recap.json")).warnings, []);
+  assert.deepEqual((await loadUsage(join(packages, "usage/examples/usage.json"))).warnings, []);
+  for (const file of readdirSync(join(packages, "footer/examples")).filter((name) => name.endsWith(".json"))) {
+    const layout = JSON.parse(readFileSync(join(packages, "footer/examples", file), "utf8"));
     assert.deepEqual(parseFooter(layout).warnings, [], file);
   }
 });
 
 test("example shortcuts select explicit modes and target installed extension commands", () => {
-  const { aliases } = loadCommands(join(examples, "command-aliases.json")).config;
+  const { aliases } = loadCommands(join(packages, "command-aliases/examples/command-aliases.json")).config;
   assert.equal(expandAlias("/plan", aliases), "/mode plan");
   assert.equal(expandAlias("/build", aliases), "/mode build");
   assert.equal(expandAlias("/limits", aliases), "/usage");
@@ -32,14 +32,14 @@ test("example shortcuts select explicit modes and target installed extension com
 });
 
 test("the review preset keeps the search model and switches the reviewer", () => {
-  const { config, warnings } = loadModels(join(examples, "model-aliases.json"));
+  const { config, warnings } = loadModels(join(packages, "model-aliases/examples/model-aliases.json"));
   assert.deepEqual(warnings, []);
   assert.deepEqual(findGaps(config), []);
   for (const [agent, role] of [
     ["trace-order", "fast"],
     ["review-retry", "strong"],
   ]) {
-    const file = readFileSync(join(examples, "agents", `${agent}.md`), "utf8");
+    const file = readFileSync(join(packages, "model-aliases/examples/agents", `${agent}.md`), "utf8");
     const { frontmatter } = parseFrontmatter(file);
     assert.equal(frontmatter.alias, role);
     assert.equal(frontmatter.model, undefined);

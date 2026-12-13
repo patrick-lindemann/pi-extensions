@@ -27,7 +27,7 @@ Run `/reload` in Pi. These shortcuts work without a config file:
 
 ![The alias list maps /clear to /new and /th to /thinking high. Running /th changes the thinking level.](https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/command-aliases/docs/demo.gif)
 
-[Add shortcuts for plan mode, models and usage](https://github.com/patrick-lindemann/pi-extensions/blob/main/examples/shortcuts.md) or choose your own below.
+[Add shortcuts for plan mode, models and usage](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/command-aliases/examples/shortcuts.md) or choose your own below.
 
 ## Manage slash command aliases
 
@@ -64,7 +64,7 @@ Create `~/.pi/agent/command-aliases.json` (or `$PI_CODING_AGENT_DIR/command-alia
 }
 ```
 
-The `fast` example needs a model named `alias/fast`. You can [define one with pi-model-aliases](https://github.com/patrick-lindemann/pi-extensions/blob/main/examples/subagents.md#set-the-two-targets), or replace it with a model from `pi --list-models`.
+The `fast` example needs a model named `alias/fast`. You can [define one with pi-model-aliases](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/model-aliases/examples/subagents.md#set-the-two-targets), or replace it with a model from `pi --list-models`.
 
 Leading slashes on alias names and targets are optional (`"/clear": "/new"` works the same as `"clear": "new"`).
 

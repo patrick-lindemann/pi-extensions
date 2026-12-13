@@ -43,7 +43,7 @@ If you're converting an existing agent, remove its `model:` pin first. A pinned 
 
 Run `/reload`, then `/model-aliases`. You should see `daily` and both targets. Check `/model-aliases explain review-retry` to see which agent file and alias Pi selected. Try `/model-aliases use review` and check that only `strong` changes. `/model-aliases use auto` returns to provider selection. Pi remembers an explicit preset when you resume the session.
 
-![Switching to the review preset changes strong to Codex and leaves fast on Haiku.](../packages/model-aliases/docs/demo.gif)
+![Switching to the review preset changes strong to Codex and leaves fast on Haiku.](../docs/demo.gif)
 
 In a project that processes orders, try this request:
 
@@ -51,4 +51,4 @@ In a project that processes orders, try this request:
 
 The `alias:` field supplies a default for the `Agent` tool. If the caller explicitly requests a model, that choice wins over `alias:`. In a workflow, pass `model: "alias/fast"` or `model: "alias/strong"` to `agent()` yourself. If you use **Scope models**, include both aliases in `enabledModels`.
 
-For full precedence and fallback rules, see [pi-model-aliases](../packages/model-aliases#subagents).
+For full precedence and fallback rules, see [pi-model-aliases](..#subagents).
