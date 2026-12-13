@@ -1,0 +1,10 @@
+{
+  "aliases": {
+    "th": "thinking high",
+    "plan": "mode plan",
+    "build": "mode build",
+    "limits": "usage",
+    "fast": "model alias/fast",
+    "strong": "model alias/strong"
+  }
+}

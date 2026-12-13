@@ -1,0 +1,9 @@
+{
+  "providers": {
+    "anthropic": { "windows": ["fiveHour", "weekly"] },
+    "claude-code": { "windows": ["fiveHour", "weekly"] },
+    "openai-codex": { "windows": ["fiveHour", "weekly"] },
+    "antigravity": { "windows": ["fiveHour", "weekly"] },
+    "opencode-go": { "windows": ["fiveHour", "weekly"] }
+  }
+}

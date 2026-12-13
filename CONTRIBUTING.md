@@ -1,7 +1,5 @@
 # Contributing
 
-Each folder in `packages/` is one Pi package, published to npm under its own name and version. The repository root holds the shared tooling: TypeScript, Biome, the tests and the GitHub workflows.
-
 ## Checks
 
 ```sh
@@ -22,6 +20,14 @@ Each package names the oldest Pi it supports as `>=x.y.z` in `peerDependencies`,
 ## Changes
 
 Work on `develop` or on a branch from it, and open pull requests into `develop`. Add a line for each change that users see under `## [Unreleased]` in the package's `CHANGELOG.md`.
+
+## Examples and demos
+
+Keep copyable settings in `examples/`. The tests in `tests/examples.test.ts` load them with the same parsers as the extensions. If you change a layout or preset, check the corresponding preview too.
+
+Each package uses `docs/demo.gif` for both the Pi gallery and its README. Use the same absolute `raw.githubusercontent.com` URL in both places. The npm tarballs omit `docs/`, so relative image links break in readers that resolve paths inside the package. Keep existing image URLs working for older releases.
+
+Record one task per demo. Use an isolated Pi profile, a sample project and fixture replies or balances. Check every frame for stray paths, credentials and missing glyphs. Include the steps in the text so nobody has to wait for the animation to loop. Verify the raw links after merging to `main`.
 
 ## Releases
 
@@ -57,3 +63,26 @@ Each provider of `pi-usage` is a class in [`packages/usage/src/providers`](packa
 For a provider that reads one JSON document, extend `HttpUsageProvider` and implement `endpoints` and `parse`. It sends pi's token for the model as a bearer token. Set `headers` for fixed extra headers, and override `authorize` for other credentials or a plan that the usage response does not contain.
 
 Add an instance to `builtinProviders` in [`packages/usage/src/providers/index.ts`](packages/usage/src/providers/index.ts).
+
+### Verify live routes and handle endpoint drift
+
+`npm test` runs offline with stubbed credentials. To check a single route against an account you own, choose one of these commands:
+
+```sh
+# Read a token from an environment variable you've already set
+npm run usage:live-check -- --route google-ai-ultra --token-env TEST_TOKEN
+
+# Read only the selected login from Pi's auth.json
+npm run usage:live-check -- --route google-ai-ultra --use-pi-auth
+
+# Use the local CLI for this route
+npm run usage:live-check -- --route antigravity --use-cli
+```
+
+The check limits HTTPS requests, refuses redirects and skips routes without credentials. A successful response without quota or balance data fails the check. The report contains only `date`, `piVersion`, `route`, `provider`, `outcome`, `requests` and `summary`. Never include raw tokens, account IDs, emails, headers or response bodies in issues or commits.
+
+Run `npm run check:usage-drift` to check the latest `@earendil-works/pi-ai` catalog, the Radius OpenAPI schema and public endpoints without credentials. If the weekly `Usage Provider Drift` workflow opens a `usage-drift` issue or a provider changes its response:
+
+1. Compare the live check summary with the provider's dashboard or CLI. Record the date, Pi version, route and schema difference.
+2. Update the sanitized fixture in `packages/usage/tests/fixtures.ts` (including `source`, `version` and `date`) and the provider parser. If Pi's catalog changed, update `KNOWN_PI_PROVIDERS` and `KNOWN_PI_OAUTH_PROVIDERS` in `scripts/check-usage-drift.ts`.
+3. Run `npm run check && npm test`.

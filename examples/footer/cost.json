@@ -1,0 +1,7 @@
+{
+  "lines": [[["input", "output", "cacheHit"], ["cost", "subscription"]], [["status:*"]]],
+  "items": {
+    "cost": { "decimals": 2, "color": "success" },
+    "cacheHit": { "format": "cache {value}%", "priority": 0 }
+  }
+}

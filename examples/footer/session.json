@@ -1,0 +1,9 @@
+{
+  "lines": [[["cwd", "branch", "sessionName"], ["model"]], [["status:*"]]],
+  "items": {
+    "cwd": { "style": "name", "priority": 1 },
+    "branch": { "priority": 0 },
+    "sessionName": { "color": "accent", "format": "{value}" },
+    "model": { "priority": 2 }
+  }
+}
