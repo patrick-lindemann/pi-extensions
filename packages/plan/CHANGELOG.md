@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-12
+
+### Fixed
+
+- Use a separate sandboxed `plan_bash` tool so `pi-plan` loads alongside Claude Code UI and other `bash` overrides. Build mode keeps the original `bash`; sandboxed plan mode blocks it.
+
 ## [0.3.0] - 2026-12-11
 
 ### Changed
@@ -40,6 +46,7 @@
 - Configure shortcut, footer visibility, mode labels, and colors in `<agent-dir>/plan.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/plan
+[0.3.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-plan@0.3.1/packages/plan
 [0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-plan@0.3.0/packages/plan
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-plan@0.2.0/packages/plan
 [0.1.0]: https://github.com/patrick-lindemann/pi-plan/releases/tag/v0.1.0

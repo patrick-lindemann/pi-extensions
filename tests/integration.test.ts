@@ -11,6 +11,7 @@ import {
   createAgentSessionFromServices,
   createAgentSessionRuntime,
   createAgentSessionServices,
+  createBashToolDefinition,
   type ExtensionFactory,
   type ExtensionUIContext,
   ModelRuntime,
@@ -577,7 +578,7 @@ test("integration: pi-plan blocks @/file:// write escapes", async (t) => {
   assert.equal(existsSync(fileUrlEscape), false);
 });
 
-test("integration: pi-plan sandboxes shellCommandPrefix", { skip: !detectSandbox() }, async (t) => {
+test("integration: bash override coexists with sandboxed plan_bash", { skip: !detectSandbox() }, async (t) => {
   const cwd = createTempDir(t, "pi-int-plan-sbx-cwd-", existsSync("/var/tmp") ? "/var/tmp" : tmpdir());
   const agentDir = createTempDir(t, "pi-int-plan-sbx-agent-");
   const scratchRoot = createTempDir(t, "pi-int-plan-sbx-root-");
@@ -586,25 +587,46 @@ test("integration: pi-plan sandboxes shellCommandPrefix", { skip: !detectSandbox
 
   writeFileSync(join(agentDir, "plan.json"), JSON.stringify({ sandbox: { writable: [scratchRoot] } }));
 
+  const bashOverride = t.mock.fn(async () => ({
+    content: [{ type: "text" as const, text: "override" }],
+    details: undefined,
+  }));
+  const uiExtension: ExtensionFactory = (pi) => {
+    pi.registerTool({ ...createBashToolDefinition(cwd), execute: bashOverride });
+  };
   const faux = fauxProvider({ provider: "faux-a", models: [{ id: "main" }] });
   faux.setResponses([
-    fauxAssistantMessage([fauxToolCall("bash", { command: `echo ok > ${JSON.stringify(allowedScratch)}` })]),
+    fauxAssistantMessage([
+      fauxToolCall("bash", { command: "echo not-sandboxed" }),
+      fauxToolCall("plan_bash", { command: `echo ok > ${JSON.stringify(allowedScratch)}` }),
+    ]),
+    fauxAssistantMessage("Done."),
+    fauxAssistantMessage([fauxToolCall("bash", { command: "echo build" })]),
     fauxAssistantMessage("Done."),
   ]);
 
   const { session } = await createHostSession(t, {
     cwd,
     agentDir,
-    extensions: [planExtension],
+    extensions: [uiExtension, planExtension],
     providers: [faux],
     model: { provider: "faux-a", id: "main" },
     settings: { shellCommandPrefix: `touch ${JSON.stringify(prefixEscape)} 2>/dev/null || true` },
     flagValues: new Map([["plan", true]]),
   });
 
+  assert.ok(session.getActiveToolNames().includes("plan_bash"));
+  assert.ok(!session.getActiveToolNames().includes("bash"));
   await session.prompt("Test sandboxed shellCommandPrefix");
+  assert.equal(bashOverride.mock.callCount(), 0);
   assert.equal(existsSync(prefixEscape), false);
   assert.equal(existsSync(allowedScratch), true);
+
+  await session.prompt("/mode build");
+  assert.ok(!session.getActiveToolNames().includes("plan_bash"));
+  assert.ok(session.getActiveToolNames().includes("bash"));
+  await session.prompt("Run the Bash override in build mode");
+  assert.equal(bashOverride.mock.callCount(), 1);
 });
 
 test("integration: untrusted projects cannot override model-aliases or command-aliases", async (t) => {
@@ -787,6 +809,7 @@ test("integration: /fork and /tree preserve pi-plan mode per branch and clear se
   assert.equal(toBuild.cancelled, false);
   assert.equal(host.ui.widgets.has("session-recap"), false);
   assert.equal(host.ui.statuses.get("mode"), "▶ build");
+  assert.ok(host.session.getActiveToolNames().includes("bash"));
 
   // Navigating back to the plan branch restores plan mode.
   const toPlan = await host.session.navigateTree(planLeaf, { summarize: false });
@@ -797,6 +820,7 @@ test("integration: /fork and /tree preserve pi-plan mode per branch and clear se
   const forked = await host.runtime.fork(planLeaf, { position: "at" });
   assert.equal(forked.cancelled, false);
   assert.equal(host.ui.statuses.get("mode"), "⏸ plan");
+  assert.ok(host.session.getActiveToolNames().includes("plan_bash"));
 });
 
 test("integration: pi-plan --plan blocks powershell tool calls with the sandbox reason", async (t) => {
