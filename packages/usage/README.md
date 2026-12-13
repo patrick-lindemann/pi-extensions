@@ -19,7 +19,7 @@ Run `/reload` in Pi, then `/usage`. The extension uses your [existing provider c
 
 ## Show limits in the footer
 
-The standard footer works as is. To see the five-hour and weekly windows together or move them to their own row with [pi-footer](https://www.npmjs.com/package/@patrick-lindemann/pi-footer), [copy the layout and provider settings](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/footer/examples/README.md#subscription-limits).
+The standard footer works as is. To see the five-hour and weekly windows together or move them to their own row with [pi-footer](https://pi.dev/packages/@patrick-lindemann/pi-footer), [copy the layout and provider settings](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/footer/examples/README.md#subscription-limits).
 
 `pi-usage` registers two public status keys that appear on Pi's status line (or anywhere a footer extension places them):
 
@@ -91,7 +91,7 @@ The panel opens on the active model's provider. To open another tab directly, pa
 Most providers read credentials through Pi's model registry (`getApiKeyAndHeaders`), covering both API keys and OAuth bearer tokens. Route-specific rules:
 
 - `google-ai-ultra` requires Pi's `/login google-ai-ultra` OAuth token (Pi 1.10.0+). It stays isolated from `antigravity`, `google` (`GEMINI_API_KEY`), and `google-vertex`. Google expires these OAuth sign-ins after 7 days; when expired, `/usage` keeps the last reading for that account and reports Pi's reauthentication error.
-- `claude-code` and `claude-bridge` read Claude Code's stored login (macOS Keychain or `~/.claude/.credentials.json`). `anthropic` requires Pi's `/login` OAuth token and ignores pay-as-you-go `ANTHROPIC_API_KEY` keys.
+- With [pi-claude-bridge](https://pi.dev/packages/pi-claude-bridge), select a `claude-bridge` model and run `/usage` to check your five-hour and weekly limits. Both `claude-bridge` and `claude-code` read Claude Code's stored login (macOS Keychain or `~/.claude/.credentials.json`). `anthropic` requires Pi's `/login` OAuth token and ignores pay-as-you-go `ANTHROPIC_API_KEY` keys.
 - `openai-codex` requires Pi's ChatGPT OAuth token and ignores pay-as-you-go `OPENAI_API_KEY` keys.
 - `github-copilot` OAuth logins read the original GitHub token stored by Pi in `auth.json` (or `COPILOT_GITHUB_TOKEN` for token auth), rather than Pi's exchanged inference token.
 - `antigravity` runs `agy --print /usage` (uses no tokens). Set `AGY_BIN` if `agy` is not on `PATH`. The panel shows Gemini groups by default. These are [Antigravity quotas](https://antigravity.google/docs/plans), separate from Google AI Ultra and Gemini API billing.

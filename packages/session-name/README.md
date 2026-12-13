@@ -27,13 +27,15 @@ To try it for one session without other extensions:
 pi --no-extensions -e npm:@patrick-lindemann/pi-session-name
 ```
 
+If you have several sessions open in the same directory, [pi-intercom](https://pi.dev/packages/pi-intercom) shows their titles in the `/intercom` picker. Use `"mode": "heuristic"` to name them from the first prompt without a model call.
+
 To see a summary when you reopen the session, [pair titles with pi-session-recap](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/session-recap/examples/sessions.md).
 
 ## Configuration
 
 Create `~/.pi/agent/session-name.json` (or `$PI_CODING_AGENT_DIR/session-name.json`). All keys are optional. Changes take effect on the next session start. Invalid values fall back to defaults and unknown keys produce a warning at session start.
 
-To use a smaller model for titles, set `model` to a `provider/model` from `pi --list-models` or an alias you've configured with [pi-model-aliases](https://www.npmjs.com/package/@patrick-lindemann/pi-model-aliases).
+To use a smaller model for titles, set `model` to a `provider/model` from `pi --list-models` or an alias you've configured with [pi-model-aliases](https://pi.dev/packages/@patrick-lindemann/pi-model-aliases).
 
 ```json
 {

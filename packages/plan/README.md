@@ -23,7 +23,7 @@ Plan mode leaves reads and network access open by default. It doesn't cover your
 - `/mode status` shows the current mode without changing it. In plan mode it also lists writable directories, Bash availability, sandbox and network rules, and blocked tools.
 - `--plan` starts Pi in `plan` mode.
 
-For explicit `/plan` and `/build` shortcuts, [add two aliases](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/command-aliases/examples/shortcuts.md#shortcuts-for-other-extensions) with `pi-command-aliases`. They select a mode rather than toggling it.
+For explicit `/plan` and `/build` shortcuts, [add two aliases](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/command-aliases/examples/shortcuts.md#shortcuts-for-other-extensions) with [pi-command-aliases](https://pi.dev/packages/@patrick-lindemann/pi-command-aliases). They select a mode rather than toggling it.
 
 In print mode, put `--plan` after the prompt so Pi does not treat the prompt as the flag value:
 
@@ -31,7 +31,7 @@ In print mode, put `--plan` after the prompt so Pi does not treat the prompt as 
 pi -p "Propose a refactor for src/index.ts" --plan
 ```
 
-Pi remembers the mode on each session branch, including when you resume or switch branches with `/tree`. Look for `▶ build` or `⏸ plan` in the footer. With [pi-footer](https://www.npmjs.com/package/@patrick-lindemann/pi-footer), place `status:mode` or `status:*` in your layout to keep it visible.
+Pi remembers the mode on each session branch, including when you resume or switch branches with `/tree`. Look for `▶ build` or `⏸ plan` in the footer. With [pi-footer](https://pi.dev/packages/@patrick-lindemann/pi-footer), place `status:mode` or `status:*` in your layout to keep it visible.
 
 ## How plan mode works
 

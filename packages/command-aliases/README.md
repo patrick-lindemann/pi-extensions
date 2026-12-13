@@ -77,6 +77,12 @@ Leading slashes on alias names and targets are optional (`"/clear": "/new"` work
 | `aliases.<name>.target` | `"<command> [args]"` | Required in object form. Target command with optional preset arguments. |
 | `aliases.<name>.description` | string (optional) | Non-empty label shown in Pi's `/` autocomplete menu. |
 
+## Works with
+
+- [pi-plan](https://pi.dev/packages/@patrick-lindemann/pi-plan): use `/plan` and `/build` to select a mode even if you don't remember which one is active.
+- [pi-subagents](https://pi.dev/packages/pi-subagents): [send a task to a reviewer](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/command-aliases/examples/shortcuts.md#delegate-a-task) with `/audit Check the retry logic`.
+- [pi-advisor-flow](https://pi.dev/packages/pi-advisor-flow): [start your usual executor and advisor](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/model-aliases/examples/advisor.md) with `/pair`.
+
 ## Limits
 
 - Aliases expand only in the interactive terminal editor (`tui` mode), because Pi handles built-in commands inside the editor. Running an alias in print or RPC mode shows a warning instead.

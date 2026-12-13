@@ -31,6 +31,28 @@ test("example shortcuts select explicit modes and target installed extension com
   }
 });
 
+test("delegation and advisor examples forward the task and keep the executor fixed", () => {
+  const shortcuts = readFileSync(join(packages, "command-aliases/examples/shortcuts.md"), "utf8");
+  const advisor = readFileSync(join(packages, "model-aliases/examples/advisor.md"), "utf8");
+  const aliases = new Map<string, { target: string }>();
+  for (const [, name, target] of `${shortcuts}\n${advisor}`.matchAll(/^\/command-aliases set (\S+) (.+)$/gm)) {
+    aliases.set(name, { target });
+  }
+  for (const [command, agent] of [
+    ["audit", "reviewer"],
+    ["explore", "scout"],
+    ["opinion", "oracle"],
+  ]) {
+    assert.equal(expandAlias(`/${command} Check retries`, aliases), `/run ${agent} Check retries`);
+  }
+  assert.equal(expandAlias("/pair", aliases), "/advisor executor=anthropic/claude-haiku-4-5 advisor=alias/strong");
+  const footer = advisor.match(/```json\n([\s\S]+?)\n```/);
+  assert.ok(footer);
+  const layout = JSON.parse(footer[1]);
+  assert.deepEqual(parseFooter(layout).warnings, []);
+  assert.ok(layout.lines.flat(2).includes("status:advisor-usage"));
+});
+
 test("the review preset keeps the search model and switches the reviewer", () => {
   const { config, warnings } = loadModels(join(packages, "model-aliases/examples/model-aliases.json"));
   assert.deepEqual(warnings, []);

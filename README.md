@@ -33,6 +33,7 @@ Run the install command in your shell, then `/reload` in Pi. Keep `@patrick-lind
 
 - [Keep your Claude Code and Codex shortcuts in Pi](packages/command-aliases/examples/shortcuts.md). Start with `/clear` and `/exit`, then bring back an interrupted prompt with Esc.
 - [Use a smaller model for code searches and a stronger one for review](packages/model-aliases/examples/subagents.md). Change models in one file instead of editing every agent.
+- [Keep the executor and switch advisors](packages/model-aliases/examples/advisor.md). Use `/pair` to start a review and track advisor calls in the footer.
 - [Find a session and pick up where you left off](packages/session-recap/examples/sessions.md). Give sessions short titles and ask for a recap when you need one.
 - [Check what plan mode can write](packages/plan#how-plan-mode-works). See what the OS sandbox covers on macOS and Linux.
 

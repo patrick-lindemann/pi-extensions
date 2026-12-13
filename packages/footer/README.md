@@ -9,7 +9,7 @@ Put the branch on the left and the model on the right, or give subscription limi
 
 ![Five Pi footer layouts for a narrow terminal, quotas, session titles, API cost and model routing](https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/footer/docs/demo.gif)
 
-[Compare the layouts and copy the JSON](https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/footer/examples). The quota comes from [pi-usage](https://www.npmjs.com/package/@patrick-lindemann/pi-usage). Without a config file, the extension follows [Pi](https://pi.dev)'s default layout.
+[Compare the layouts and copy the JSON](https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/footer/examples). The quota comes from [pi-usage](https://pi.dev/packages/@patrick-lindemann/pi-usage). Without a config file, the extension follows [Pi](https://pi.dev)'s default layout.
 
 ## Install
 
@@ -175,6 +175,8 @@ On narrow terminals, column gaps shrink down to `gap` first. If the line still o
 | `status:<key>` | Status entry published by an extension under `<key>` (for example `status:pi-usage.quota`) | `16%/5h ↺3h` |
 | `status:*` | All remaining status entries not placed by `status:<key>` or listed in `excludeStatuses`, sorted by key | |
 | `text:<text>` | Literal text after the `text:` prefix (for example `text:│`) | `│` |
+
+To track [pi-advisor-flow](https://pi.dev/packages/pi-advisor-flow) calls separately from the main model, put `status:advisor-usage` on [its own row](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/model-aliases/examples/advisor.md#show-advisor-usage).
 
 Keep `status:*` on one of your lines if you want status entries from other extensions to appear automatically. Style a static item in `items` under its full name, such as `"text:│"`.
 

@@ -82,7 +82,7 @@ Create `~/.pi/agent/session-recap.json` (or `$PI_CODING_AGENT_DIR/session-recap.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `model` | `null` | `provider/id` of the model that writes recaps (`alias/<name>` works), or `null` to use the session's active model. |
+| `model` | `null` | Use a `provider/id`, a role such as `alias/fast` from [pi-model-aliases](https://pi.dev/packages/@patrick-lindemann/pi-model-aliases), or `null` for the session's active model. |
 | `fallbackToSessionModel` | `true` | Set to `false` to skip a recap if the configured model is missing or fails. |
 | `maxTokens` | `1024` | Maximum output tokens for the recap request. Replies cut off at the token limit are discarded. |
 | `prompt` | `null` | Custom instruction prompt, or `null` to ask for 1 to 3 sentences in your language. |
