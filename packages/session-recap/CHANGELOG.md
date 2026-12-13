@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- Use `{project}` in the recap format to show the working directory name.
+- Set `fallbackToSessionModel: false` to skip the recap when the configured model fails.
+
+### Changed
+
+- The default prompt asks for a recap in the user's language.
+- Added a `/recap` demo and a config for disabling automatic summaries.
+
 ## [0.3.0] - 2026-12-11
 
 ### Changed

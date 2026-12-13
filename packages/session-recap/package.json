@@ -1,7 +1,7 @@
 {
   "name": "@patrick-lindemann/pi-session-recap",
   "version": "0.3.0",
-  "description": "Show a short recap of your Pi session when returning to an unfocused terminal, after idle time, on /resume or pi -c, or on demand with /recap",
+  "description": "See what happened while you were away. Pi shows a short session summary above the editor when you return, resume a session or run /recap.",
   "license": "MIT",
   "author": "Patrick Lindemann <45126533+patrick-lindemann@users.noreply.github.com>",
   "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/session-recap#readme",
@@ -25,7 +25,7 @@
     "pi-package",
     "pi",
     "pi-extension",
-    "extension",
+    "pi-coding-agent",
     "session",
     "session-recap",
     "recap",
@@ -37,12 +37,13 @@
     "away",
     "terminal",
     "tui",
-    "coding-agent"
+    "session-summary"
   ],
   "pi": {
     "extensions": [
       "./src/index.ts"
-    ]
+    ],
+    "image": "https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/session-recap/docs/demo.gif"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": ">=1.8.0",
