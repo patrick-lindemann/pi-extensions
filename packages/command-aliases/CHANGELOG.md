@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Added eight default shortcuts including `/exit`, `/clear` and `/effort`. Existing commands take precedence. Set `defaults` or individual alias values to `false` to disable them.
+- Warn when a configured alias targets an unknown command.
+- Added a demo and examples for plan mode, model switching and usage.
+
 ## [0.3.1] - 2026-12-11
 
 ### Fixed

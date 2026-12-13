@@ -140,10 +140,58 @@ test("loadConfig reports invalid JSON and a non-object aliases field", () => {
   assert.match(loadConfig(writeConfig({ aliases: [] })).warnings[0], /"aliases" object/);
 });
 
+test("defaults yield to commands, custom mappings and explicit opt-outs", () => {
+  const run = startExtension(
+    { aliases: { clear: false, models: "scoped-models" } },
+    {
+      existingCommands: ["exit"],
+      previous: () => ({}),
+    },
+  );
+  assert.equal(run.commands.has("exit"), false);
+  assert.equal(run.commands.has("clear"), false);
+  assert.equal(run.commands.get("bye")?.description, "Alias for /quit");
+  const editor = run.getFactory()?.();
+  assert.ok(editor);
+  const submitted: string[] = [];
+  editor.onSubmit = (text) => submitted.push(text);
+  for (const input of [
+    "/exit",
+    "/bye",
+    "/models",
+    "/clear",
+    "/effort high",
+    "/rename My task",
+    "/sessions",
+    "/config",
+  ]) {
+    editor.onSubmit(input);
+  }
+  assert.deepEqual(submitted, [
+    "/exit",
+    "/quit",
+    "/scoped-models",
+    "/clear",
+    "/thinking high",
+    "/name My task",
+    "/resume",
+    "/settings",
+  ]);
+  assert.equal(run.notify.mock.callCount(), 0);
+});
+
+test("warns about a missing alias target at startup and on set", async () => {
+  const run = startExtension({ aliases: { fast: "modle alias/fast" } });
+  assert.match(String(run.notify.mock.calls[0].arguments[0]), /fast targets \/modle/);
+  await run.commands.get("command-aliases")?.handler("set slow typo", run.ctx);
+  assert.match(String(run.notify.mock.calls[1].arguments[0]), /slow targets \/typo/);
+});
+
 test("registers each alias with its description and rewrites submissions of the existing editor", () => {
   const base: FakeEditor = {};
   const { commands, getFactory, notify } = startExtension(
     {
+      defaults: false,
       aliases: {
         effort: "thinking",
         fast: { target: "model alias/fast", description: "Use fast alias" },

@@ -20,6 +20,17 @@ export {
   saveAlias,
 } from "./config.ts";
 
+const DEFAULT_ALIASES = {
+  exit: "quit",
+  bye: "quit",
+  clear: "new",
+  config: "settings",
+  effort: "thinking",
+  models: "model",
+  sessions: "resume",
+  rename: "name",
+};
+
 const SUBCOMMANDS = ["list", "set", "delete"] as const;
 const USAGE = `/${MANAGEMENT_COMMAND} [list | set [--project] <alias> <target> | delete [--project] <alias>]`;
 // Pi neither exports its built-in command list nor includes built-ins in `pi.getCommands()`.
@@ -66,6 +77,7 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
   const explicitFiles = paths !== undefined ? resolveConfigPaths(paths) : undefined;
   const aliases: Aliases = new Map();
   const registeredAliasCommands = new Set<string>();
+  const defaults = new Set<string>();
   let wrappedEditor: EditorFactory | undefined;
 
   function activeFiles(ctx: ExtensionContext): string[] {
@@ -90,9 +102,18 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
   function reloadAliases(files: readonly string[]): string[] {
     const loaded = loadConfig(files);
     aliases.clear();
+    defaults.clear();
     for (const [key, entry] of loaded.config.aliases) {
-      if (key !== MANAGEMENT_COMMAND) {
-        aliases.set(key, entry);
+      aliases.set(key, entry);
+    }
+    if (loaded.config.defaults) {
+      const existing = getExistingCommandNames();
+      for (const [name, target] of Object.entries(DEFAULT_ALIASES)) {
+        if (existing.has(name) || aliases.has(name) || loaded.config.disabled.has(name)) {
+          continue;
+        }
+        aliases.set(name, { target });
+        defaults.add(name);
       }
     }
     return loaded.warnings;
@@ -107,6 +128,16 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
     }
     names.add(MANAGEMENT_COMMAND);
     return names;
+  }
+
+  function warnIfMissing(ctx: ExtensionContext, alias: string, target: string, existing: ReadonlySet<string>): void {
+    const command = target.split(/\s+/)[0];
+    if (!existing.has(command)) {
+      ctx.ui.notify(
+        `pi-command-aliases: /${alias} targets /${command}, which isn't registered. Check the spelling or load the command.`,
+        "warning",
+      );
+    }
   }
 
   function warnIfShadowing(ctx: ExtensionContext, alias: string, existing: ReadonlySet<string>): boolean {
@@ -126,8 +157,8 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
     }
     const projectAliases = files[1] ? loadConfig(files[1]).config.aliases : undefined;
     const lines = [...aliases].map(([alias, entry]) => {
-      const scope = projectAliases?.has(alias) ? "project" : "global";
-      const label = files.length > 1 ? ` (${scope})` : "";
+      const scope = defaults.has(alias) ? "default" : projectAliases?.has(alias) ? "project" : "global";
+      const label = ` (${scope})`;
       const desc = entry.description ? ` — ${entry.description}` : "";
       return `  /${alias} -> /${entry.target}${label}${desc}`;
     });
@@ -154,7 +185,9 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
     try {
       const saved = saveAlias(targetFile, match[1], match[2]);
       reloadAliases(files);
-      warnIfShadowing(ctx, saved.alias, getExistingCommandNames());
+      const existing = getExistingCommandNames();
+      warnIfShadowing(ctx, saved.alias, existing);
+      warnIfMissing(ctx, saved.alias, saved.target, existing);
       const scope = project ? "project" : "global";
       ctx.ui.notify(
         `Saved /${saved.alias} -> /${saved.target} (${scope}). Run /reload to refresh slash autocomplete.`,
@@ -227,7 +260,10 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
       if (delMatch) {
         const flag = delMatch[1] ? "--project " : "";
         const query = delMatch[2];
-        const candidates = flag ? [...aliases.keys()] : ["--project", ...aliases.keys()];
+        const candidates = [...aliases.keys()].filter((name) => !defaults.has(name));
+        if (!flag) {
+          candidates.unshift("--project");
+        }
         const items = candidates
           .filter((item) => item.startsWith(query))
           .map((item) => ({ value: `delete ${flag}${item}`, label: item }));
@@ -264,6 +300,7 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
     const existing = getExistingCommandNames();
     // Register non-shadowing aliases here so project trust is enforced before autocomplete is built.
     for (const [alias, entry] of aliases) {
+      warnIfMissing(ctx, alias, entry.target, existing);
       if (warnIfShadowing(ctx, alias, existing)) {
         continue;
       }
