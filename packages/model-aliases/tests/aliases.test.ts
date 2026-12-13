@@ -374,6 +374,31 @@ test("the Agent hook sets the agent file's alias, then the default alias", async
   assert.equal(run({ subagent_type: "reviewer" }, "bash"), undefined);
 });
 
+test("explain uses the agent's alias, pin or default and reports strict gaps", async (t) => {
+  const ext = startExtension(
+    t,
+    { ...CONFIG, aliases: ["fast", "balanced", "strong", "rare"], onMissingAlias: "error" },
+    {
+      "reviewer.md": "alias: strong",
+      "pinned.md": "model: vendor/model\nalias: fast",
+    },
+  );
+  emit(ext.handlers, "session_start", {}, ext.ctx);
+  assert.ok(ext.notify.mock.calls.some((c) => /model: vendor\/model overrides alias: fast/.test(c.arguments[0])));
+  const run = async (args: string) => {
+    await ext.commands.get("model-aliases")?.handler(args, ext.ctx);
+    return String(ext.notify.mock.calls.at(-1)?.arguments[0]);
+  };
+  assert.match(
+    await run("explain REVIEWER"),
+    /reviewer\.md\nAlias: strong\nPreset: claude\nTarget: claude-code\/claude-opus-5-5 · high/,
+  );
+  assert.match(await run("explain pinned"), /Pinned model: vendor\/model/);
+  assert.match(await run("explain built-in"), /balanced \(default\)/);
+  assert.match(await run("show"), /rare: error/);
+  assert.match(await run("list"), /rare=error/);
+});
+
 test("the Agent hook leaves calls alone when no preset applies", (t) => {
   const ext = startExtension(t, { presets: CONFIG.presets, defaultAlias: "fast" });
   const input: { subagent_type: string; model?: string } = { subagent_type: "general-purpose" };
@@ -414,7 +439,7 @@ test("/model-aliases shows, lists, applies a preset, stores it in the session an
 
   assert.deepEqual(
     cmd.getArgumentCompletions("")?.map((item) => item.value),
-    ["show", "list", "use"],
+    ["show", "list", "use", "explain"],
   );
   assert.deepEqual(
     cmd.getArgumentCompletions("use cl")?.map((item) => item.value),

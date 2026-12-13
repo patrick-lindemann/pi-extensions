@@ -4,7 +4,7 @@ import {
   isToolCallEventType,
   type ModelRouteRequest,
 } from "@earendil-works/pi-coding-agent";
-import { applyDefaultAlias, loadAgents, type Owner } from "./agents.ts";
+import { agentAlias, applyDefaultAlias, findAgent, loadAgents, type Owner } from "./agents.ts";
 import {
   ALIAS_PROVIDER,
   AUTO,
@@ -183,7 +183,39 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
 
   syncVirtualModels(config.aliases);
 
-  const SUBCOMMANDS = ["show", "list", "use"] as const;
+  const SUBCOMMANDS = ["show", "list", "use", "explain"] as const;
+
+  function describeTarget(preset: string, alias: string): string {
+    const target = findTarget(config, preset, alias);
+    if (target) {
+      return formatTarget(target);
+    }
+    return config.onMissingAlias === "error" ? "error (unmapped alias)" : "session's model (no preset sets this alias)";
+  }
+
+  function explainAgent(ctx: ExtensionContext, name: string): void {
+    if (!name) {
+      ctx.ui.notify("Usage: /model-aliases explain <agent>", "warning");
+      return;
+    }
+    const agent = findAgent(loadAgents(ctx.cwd, ctx.isProjectTrusted()), name);
+    const lines = [`Agent: ${name}`, `Source: ${agent?.path ?? "no matching enabled agent file"}`];
+    const preset = selectPreset(config, applied, resolveAnchorProvider(ctx));
+    const alias = agentAlias(agent, config);
+    if (agent?.model !== undefined) {
+      lines.push(`Pinned model: ${agent.model}. The model pin overrides aliases.`);
+    } else if (!preset || !alias) {
+      lines.push(!preset ? "No preset applies. No model override." : "No agent or default alias. No model override.");
+    } else {
+      lines.push(
+        `Alias: ${alias}${agent?.alias === alias ? "" : " (default)"}`,
+        `Preset: ${preset.id}`,
+        `Target: ${describeTarget(preset.id, alias)}`,
+        "An explicit model in the Agent call takes precedence.",
+      );
+    }
+    ctx.ui.notify(lines.join("\n"), "info");
+  }
 
   function showActivePreset(ctx: ExtensionContext): void {
     const provider = resolveAnchorProvider(ctx);
@@ -193,10 +225,7 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
       ctx.ui.notify(`${detail} Presets: ${[...config.presets.keys()].join(", ")}`, "info");
       return;
     }
-    const lines = config.aliases.map((alias) => {
-      const target = findTarget(config, selected.id, alias);
-      return `  ${alias}: ${target ? formatTarget(target) : "session's model (no preset sets this alias)"}`;
-    });
+    const lines = config.aliases.map((alias) => `  ${alias}: ${describeTarget(selected.id, alias)}`);
     const source =
       applied !== undefined
         ? "applied"
@@ -217,7 +246,7 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
       const summary = config.aliases
         .map((alias) => {
           const target = findTarget(config, id, alias);
-          return `${alias}=${target ? formatTarget(target) : "session"}`;
+          return `${alias}=${target ? formatTarget(target) : config.onMissingAlias}`;
         })
         .join(", ");
       return `  ${id}${marker}: ${summary}`;
@@ -226,7 +255,7 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
   }
 
   pi.registerCommand("model-aliases", {
-    description: "Inspect or switch model alias presets: /model-aliases [show | list | use <preset|auto>]",
+    description: "Inspect model aliases: /model-aliases [show | list | use <preset|auto> | explain <agent>]",
     getArgumentCompletions: (prefix) => {
       const trimmed = prefix.trimStart();
       if (!trimmed.includes(" ")) {
@@ -254,6 +283,10 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
         return;
       }
       const [sub, ...rest] = trimmed.split(/\s+/);
+      if (sub === "explain") {
+        explainAgent(ctx, rest.join(" "));
+        return;
+      }
       if (sub === "use") {
         const id = rest.join(" ");
         if (!id) {
@@ -269,7 +302,10 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
         showActivePreset(ctx);
         return;
       }
-      ctx.ui.notify(`Unknown subcommand "${sub}". Usage: /model-aliases [show | list | use <preset|auto>]`, "error");
+      ctx.ui.notify(
+        `Unknown subcommand "${sub}". Usage: /model-aliases [show | list | use <preset|auto> | explain <agent>]`,
+        "error",
+      );
     },
   });
 
@@ -305,7 +341,12 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
     restore(ctx);
     const problems = [...warnings];
     for (const [name, agent] of loadAgents(ctx.cwd, trusted)) {
-      if (agent.alias !== undefined && !config.aliases.includes(agent.alias)) {
+      if (!agent.enabled) {
+        continue;
+      }
+      if (agent.alias !== undefined && agent.model !== undefined) {
+        problems.push(`agent ${name} (${agent.path}): model: ${agent.model} overrides alias: ${agent.alias}`);
+      } else if (agent.alias !== undefined && !config.aliases.includes(agent.alias)) {
         const fallback = config.defaultAlias ? `, so it uses ${config.defaultAlias}` : "";
         problems.push(`agent ${name} (${agent.path}): alias "${agent.alias}" is not one of the aliases${fallback}`);
       }

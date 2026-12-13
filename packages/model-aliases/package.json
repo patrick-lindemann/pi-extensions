@@ -1,7 +1,7 @@
 {
   "name": "@patrick-lindemann/pi-model-aliases",
   "version": "0.4.1",
-  "description": "Provider-aware virtual model aliases (alias/fast, alias/balanced, alias/strong) for Pi with switchable /model-aliases presets, thinking effort levels, and pi-subagents integration",
+  "description": "Model aliases for Pi and pi-subagents. Map fast and strong to different models and thinking levels. Switch model presets without editing agent files.",
   "license": "MIT",
   "author": "Patrick Lindemann <45126533+patrick-lindemann@users.noreply.github.com>",
   "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/model-aliases#readme",
@@ -25,7 +25,7 @@
     "pi-package",
     "pi",
     "pi-extension",
-    "extension",
+    "pi-coding-agent",
     "model-aliases",
     "aliases",
     "virtual-models",
@@ -41,7 +41,8 @@
   "pi": {
     "extensions": [
       "./src/index.ts"
-    ]
+    ],
+    "image": "https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/model-aliases/docs/demo.gif"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.0.0"
