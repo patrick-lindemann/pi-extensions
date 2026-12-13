@@ -13,7 +13,7 @@ pi install npm:@patrick-lindemann/pi-session-recap
 
 ![After /recap, Pi suggests testing two requests with the same order ID.](https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/session-recap/docs/demo.gif)
 
-Each new recap uses a separate model request that can include tool results. To turn off automatic requests, set `triggers.enabled` to `false`. [See the manual setup and how to pair it with session titles](https://github.com/patrick-lindemann/pi-extensions/blob/main/examples/sessions.md).
+Each new recap uses a separate model request that can include tool results. To turn off automatic requests, set `triggers.enabled` to `false`. [See the manual setup and how to pair it with session titles](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/session-recap/examples/sessions.md).
 
 ## When does Pi write a recap?
 
@@ -130,7 +130,7 @@ By default, if the configured `model` is unavailable or fails, `pi-session-recap
 
 ## Credits
 
-Based on `pi-session-recap` by Thomas Mustier (MIT).
+Parts of the code derive from [`@tmustier/pi-session-recap`](https://github.com/tmustier/pi-extensions) by Thomas Mustier, used under the MIT License. The notice is in the header of `src/context.ts` and `src/extension.ts`.
 
 ## Development
 
