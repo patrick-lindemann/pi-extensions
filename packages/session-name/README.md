@@ -1,24 +1,17 @@
-# pi-session-name
+# pi-session-name: automatic session titles for Pi
 
 [![npm](https://img.shields.io/npm/v/%40patrick-lindemann%2Fpi-session-name)](https://www.npmjs.com/package/@patrick-lindemann/pi-session-name)
 [![Pi](https://img.shields.io/badge/pi-1.8%2B-blue)](https://pi.dev)
 [![License](https://img.shields.io/npm/l/%40patrick-lindemann%2Fpi-session-name)](https://github.com/patrick-lindemann/pi-extensions/blob/main/LICENSE)
 [![CI](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml/badge.svg)](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml)
 
-Name [Pi](https://pi.dev) sessions automatically from your first prompt. `pi-session-name` writes a short title in the background for the session selector, footer, and terminal title without blocking your turn.
+Find “Fix duplicate receipts” in `/resume` instead of scanning the first few lines of a long prompt. [Pi](https://pi.dev) shows the title in the session picker, footer and terminal title.
 
-## Features
+![Pi names the session Fix duplicate receipts while the first reply is still in progress.](https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/session-name/docs/demo.gif)
 
-- Generates a title on the first user prompt of an unnamed session via `streamSimple`, without blocking the turn.
-- Uses a dedicated `provider/id` model (including `alias/<name>` from [pi-model-aliases](https://www.npmjs.com/package/@patrick-lindemann/pi-model-aliases)) and falls back to the active session model on failure.
-- Falls back to the first non-empty line of the prompt when no model returns a title.
-- Keeps any existing session name, including one you set with `/name` while the title request runs.
-- Optionally renames the session once after a set number of user turns using the branch's prompts.
-- Records naming token usage in the session.
+Pi skips standalone greetings such as “hi” and waits for a task. By default, the first task in an unnamed session starts a separate model request in the background. Pi records the tokens it uses. If you set a name with `/name` while the request runs, your name wins.
 
-## Usage
-
-Send a prompt in any unnamed session. `pi-session-name` requests a title in the background, cleans up Markdown and quotes, and sets the session name.
+## Rename a session
 
 Run `/auto-name` to generate a new name from the active context (starting from the latest compaction when compacted, with context edits applied) and replace the current name. Pass optional instructions to guide that run, for example `/auto-name max 3 words`. To set a custom name yourself, use Pi's built-in `/name`.
 
@@ -34,13 +27,19 @@ To try it for one session without other extensions:
 pi --no-extensions -e npm:@patrick-lindemann/pi-session-name
 ```
 
+To see a summary when you reopen the session, [pair titles with pi-session-recap](https://github.com/patrick-lindemann/pi-extensions/blob/main/examples/sessions.md).
+
 ## Configuration
 
 Create `~/.pi/agent/session-name.json` (or `$PI_CODING_AGENT_DIR/session-name.json`). All keys are optional. Changes take effect on the next session start. Invalid values fall back to defaults and unknown keys produce a warning at session start.
 
+To use a smaller model for titles, set `model` to a `provider/model` from `pi --list-models` or an alias you've configured with [pi-model-aliases](https://www.npmjs.com/package/@patrick-lindemann/pi-model-aliases).
+
 ```json
 {
-  "model": "alias/fast",
+  "mode": "model",
+  "model": null,
+  "fallbackToSessionModel": true,
   "maxWords": 6,
   "maxLength": 60,
   "maxInputChars": 1000,
@@ -53,6 +52,8 @@ Create `~/.pi/agent/session-name.json` (or `$PI_CODING_AGENT_DIR/session-name.js
 
 | Key | Default | Description |
 | --- | --- | --- |
+| `mode` | `"model"` | `"heuristic"` takes the first non-empty line of the prompt without a model call. It also keeps `/auto-name` local. Use `/name` for a custom title. |
+| `fallbackToSessionModel` | `true` | Set to `false` to skip the second model when a configured model fails. `fallbackToHeuristic` still applies. |
 | `model` | `null` | Model that writes the title as `provider/id` (for example `alias/fast`). `null` uses the active session model. |
 | `maxWords` | `6` | Maximum words requested in the title instruction via `{maxWords}`. |
 | `maxLength` | `60` | Maximum characters in the final title. Longer titles end with `…`. |
@@ -62,13 +63,13 @@ Create `~/.pi/agent/session-name.json` (or `$PI_CODING_AGENT_DIR/session-name.js
 | `renameAfterTurns` | `0` | Rename once when the branch reaches this many user turns (or on the next prompt of a resumed branch that is already past it), unless you changed the name with `/name`. `0` disables it. |
 | `prompt` | `null` | Custom title instruction (supports `{maxWords}`), sent after the conversation snippet. `null` uses the built-in instruction. |
 
-If the configured `model` is missing or its request fails, `pi-session-name` warns once per session and falls back to the active session model.
+If the configured `model` is missing or its request fails, `pi-session-name` warns once per session. By default it tries the active session model next. Set `"mode": "heuristic"` for local titles even when a model is available. The first line can appear in the terminal title, so keep secrets out of it.
 
 ## Limits
 
 - The model receives only active user prompt text from Pi's session projection (starting from the latest compaction when compacted, with context edits applied), bounded to `maxInputChars`. It does not see Pi's system prompt, assistant replies, tool calls, or images.
 - Title replies use `cacheRetention: "none"` and are capped at 1,024 output tokens; only the first non-empty line is used.
 
-## Develop
+## Development
 
-See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md) in the repository root.
+See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md).

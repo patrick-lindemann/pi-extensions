@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- Use `mode: "heuristic"` for local titles or `fallbackToSessionModel: false` to avoid retrying with the active model.
+
+### Changed
+
+- Skip standalone greetings when choosing a task for the title.
+- Added a demo of automatic naming and instructions for using a smaller model for titles.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

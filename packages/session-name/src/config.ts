@@ -6,6 +6,8 @@ const MODEL_NAME = /^[^/\s]+\/\S.*$/;
 const KNOWN_KEYS = new Set([
   "$schema",
   "model",
+  "mode",
+  "fallbackToSessionModel",
   "maxWords",
   "maxLength",
   "maxInputChars",
@@ -18,6 +20,8 @@ const KNOWN_KEYS = new Set([
 export type Config = {
   /** `provider/id` of the model that writes the title, or `null` for the session's model. */
   model: string | null;
+  mode: "model" | "heuristic";
+  fallbackToSessionModel: boolean;
   maxWords: number;
   maxLength: number;
   maxInputChars: number;
@@ -30,6 +34,8 @@ export type Config = {
 
 export const defaultConfig: Config = {
   model: null,
+  mode: "model",
+  fallbackToSessionModel: true,
   maxWords: 6,
   maxLength: 60,
   maxInputChars: 1000,
@@ -76,7 +82,12 @@ export function loadConfig(path = join(getAgentDir(), "session-name.json")): { c
       warnings.push(`unknown setting ${JSON.stringify(key)}`);
     }
   }
-  const { model, prompt, renameAfterTurns } = values;
+  const { mode, model, prompt, renameAfterTurns } = values;
+  if (mode === "model" || mode === "heuristic") {
+    config.mode = mode;
+  } else if (mode !== undefined) {
+    warnings.push(`"mode" must be "model" or "heuristic", not ${JSON.stringify(mode)}`);
+  }
   if (model === null || (typeof model === "string" && MODEL_NAME.test(model))) {
     config.model = model;
   } else if (model !== undefined) {
@@ -100,7 +111,7 @@ export function loadConfig(path = join(getAgentDir(), "session-name.json")): { c
   } else if (renameAfterTurns !== undefined) {
     warnings.push(`"renameAfterTurns" must be a whole number of 0 or more, not ${JSON.stringify(renameAfterTurns)}`);
   }
-  for (const key of ["notify", "fallbackToHeuristic"] as const) {
+  for (const key of ["notify", "fallbackToHeuristic", "fallbackToSessionModel"] as const) {
     const value = values[key];
     if (typeof value === "boolean") {
       config[key] = value;

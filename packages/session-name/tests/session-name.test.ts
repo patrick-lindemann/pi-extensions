@@ -198,6 +198,8 @@ test("loadConfig reads valid keys and reports invalid or unknown ones", () => {
     }),
   );
   assert.deepEqual(valid.config, {
+    mode: "model",
+    fallbackToSessionModel: true,
     model: "alias/fast",
     maxWords: 4,
     maxLength: 40,
@@ -261,6 +263,26 @@ test("names the session once from the first prompt with the configured model", a
     model: "team/fast",
     usage,
   });
+});
+
+test("skips greetings, accepts short tasks and names locally without any model", async () => {
+  const run = startExtension({ mode: "heuristic", fallbackToHeuristic: false, renameAfterTurns: 2 });
+  run.prompt("Hello!");
+  await flush();
+  assert.equal(run.state.name, undefined);
+  run.prompt("Fix tests\nMore detail");
+  await flush();
+  assert.equal(run.state.name, "Fix tests");
+  assert.equal(run.requests.length, 0);
+  assert.equal(run.appendUsage.mock.callCount(), 0);
+});
+
+test("can skip fallback to the session model when a configured model fails", async () => {
+  const run = startExtension({ model: "alias/missing", fallbackToSessionModel: false });
+  run.prompt("Fix tests");
+  await flush();
+  assert.equal(run.state.name, "Fix tests");
+  assert.equal(run.requests.length, 0);
 });
 
 test("leaves a named session alone", async () => {
@@ -439,7 +461,7 @@ test("automatic initial and renameAfterTurns naming never show the progress widg
       ],
     },
   );
-  auto.prompt("hi");
+  auto.prompt("Review parser");
   assert.equal(auto.widgets.has("session-name"), false);
   assert.equal(auto.setStatus.mock.callCount(), 0);
   initialGate.resolve();
@@ -589,7 +611,7 @@ test("renameAfterTurns renames once unless the user set a custom name", async ()
     { renameAfterTurns: 2 },
     { branch: [], replies: [{ text: "Initial title" }, { text: "Better title" }] },
   );
-  auto.prompt("hi");
+  auto.prompt("Review parser");
   await flush();
   assert.equal(auto.state.name, "Initial title");
   auto.prompt("Now fix the parser");
@@ -601,7 +623,7 @@ test("renameAfterTurns renames once unless the user set a custom name", async ()
     { renameAfterTurns: 2 },
     { branch: [], replies: [{ text: "Initial title" }, { text: "Ignored" }] },
   );
-  manual.prompt("hi");
+  manual.prompt("Review parser");
   await flush();
   manual.state.name = "Manual name";
   manual.prompt("Now fix the parser");

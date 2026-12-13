@@ -84,6 +84,9 @@ function extractText(content: string | readonly { type: string; text?: string }[
   return content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
 }
 
+// Match only standalone greetings. Short requests such as "Fix tests" are real tasks.
+const greeting = /^(?:hi|hello|hey|hallo|hola|bonjour|你好)(?: there)?[\s!.,?！。👋]*$/iu;
+
 function collectUserPrompts(entries: readonly ProjectedSessionEntry[], startIndex = 0): string[] {
   const prompts: string[] = [];
   for (let index = startIndex; index < entries.length; index++) {
@@ -96,7 +99,7 @@ function collectUserPrompts(entries: readonly ProjectedSessionEntry[], startInde
         continue;
       }
       const text = extractText(message.content as string | readonly { type: string; text?: string }[]).trim();
-      if (text) {
+      if (text && !greeting.test(text)) {
         prompts.push(text);
       }
     }
@@ -240,7 +243,9 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
   function warn(ctx: ExtensionContext, message: string, hasFallback: boolean): void {
     if (!state.warned) {
       state.warned = true;
-      const consequence = hasFallback ? "so the session's model names the session" : "and no other model is available";
+      const consequence = hasFallback
+        ? "so the session's model names the session"
+        : "and no fallback model will be used";
       ctx.ui.notify(`pi-session-name: ${message}, ${consequence}`, "warning");
     }
   }
@@ -301,7 +306,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
   }
 
   async function generateTitle(prompt: string, ctx: ExtensionContext, signal: AbortSignal, instructions?: string) {
-    let fallback = ctx.model;
+    let fallback = !config.model || config.fallbackToSessionModel ? ctx.model : undefined;
     if (config.model) {
       const slash = config.model.indexOf("/");
       const model = ctx.modelRegistry.find(config.model.slice(0, slash), config.model.slice(slash + 1));
@@ -334,21 +339,21 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     state.controller = currentController;
     const { signal } = currentController;
     const sessionId = ctx.sessionManager.getSessionId();
-    const showStatus = isManual && ctx.hasUI;
+    const local = config.mode === "heuristic";
+    const showStatus = isManual && ctx.hasUI && !local;
     if (showStatus) {
       showProgress(ctx);
     } else {
       clearProgress(ctx);
     }
     try {
-      const generated = await generateTitle(conversation, ctx, signal, instructions);
+      const generated = local ? undefined : await generateTitle(conversation, ctx, signal, instructions);
       // The signal check comes first because the context of a replaced session throws on use.
       if (signal.aborted || ctx.sessionManager.getSessionId() !== sessionId) {
         return;
       }
       const currentName = pi.getSessionName();
-      // A manual rename keeps an existing name, because the heuristic ignores the user's instructions.
-      const useHeuristic = config.fallbackToHeuristic && !(isManual && currentName);
+      const useHeuristic = local || (config.fallbackToHeuristic && !(isManual && currentName));
       const title = generated ?? (useHeuristic ? heuristicTitle(fallbackText, config.maxLength) : undefined);
       if (!title) {
         if (isManual) {
@@ -443,7 +448,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
   });
 
   pi.on("before_agent_start", (event, ctx) => {
-    if (event.messageType !== "user" || !event.prompt.trim()) {
+    if (event.messageType !== "user" || !event.prompt.trim() || greeting.test(event.prompt.trim())) {
       return;
     }
     state.userTurns++;
@@ -461,7 +466,12 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
         event.prompt,
       );
       if (input) {
-        nameSession(input.text, input.fallbackText, ctx, "auto-rename").catch(() => {});
+        nameSession(
+          input.text,
+          config.mode === "heuristic" ? event.prompt : input.fallbackText,
+          ctx,
+          "auto-rename",
+        ).catch(() => {});
       }
       return;
     }
@@ -485,6 +495,10 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
         return;
       }
       const instructions = args.trim() || undefined;
+      if (instructions && config.mode === "heuristic") {
+        ctx.ui.notify("Heuristic naming cannot follow instructions. Use /name to set a title.", "warning");
+        return;
+      }
       await nameSession(input.text, input.fallbackText, ctx, "manual", instructions);
     },
   });
