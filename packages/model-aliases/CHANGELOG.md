@@ -6,7 +6,7 @@
 
 - `/model-aliases explain <agent>` shows the configured route. Pi warns when a model pin overrides an agent alias.
 - Corrected the description of missing targets when `onMissingAlias` is `"error"`.
-- Added a guide to assigning models to two subagents and switching presets without editing their files.
+- Local `pi-subagents` runs can use `model: alias/strong` and inherit the parent's preset. The setup guide covers both subagent packages and a separate Advisor Flow example.
 
 ## [0.4.1] - 2026-12-11
 
