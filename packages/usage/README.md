@@ -1,36 +1,65 @@
-# pi-usage
+# pi-usage: subscription limits and balances in Pi
 
 [![npm](https://img.shields.io/npm/v/%40patrick-lindemann%2Fpi-usage)](https://www.npmjs.com/package/@patrick-lindemann/pi-usage)
-[![Pi](https://img.shields.io/badge/pi-1.8%2B-blue)](https://pi.dev)
+[![Pi](https://img.shields.io/badge/pi-1.0%2B-blue)](https://pi.dev)
 [![License](https://img.shields.io/npm/l/%40patrick-lindemann%2Fpi-usage)](https://github.com/patrick-lindemann/pi-extensions/blob/main/LICENSE)
 [![CI](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml/badge.svg)](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml)
 
-Track coding-plan quotas, prepaid balances, and output speed in [Pi](https://pi.dev). `pi-usage` adds a live status entry for the active provider and a tabbed `/usage` panel for every provider you have credentials for.
+See how much of your quota you've used and when it resets in [Pi](https://pi.dev)'s footer. Open `/usage` to compare plans or check a prepaid balance.
 
-![Screenshot](docs/screenshot.png)
+[Supported providers](#supported-providers) include Codex, Claude Code, Google AI Ultra, Gemini via Antigravity, OpenCode Go and GitHub Copilot.
 
-## Features
+```sh
+pi install npm:@patrick-lindemann/pi-usage
+```
 
-- Live status line showing 5-hour, weekly, and monthly quota windows with reset countdowns and threshold colors.
-- Interactive `/usage` panel with progress bars, reset times, subscription plan names, usage details, and balances across 18 built-in providers.
-- Optional token output speed (`pi-usage.tps`) measured during streaming and finalized from reported output tokens.
-- Uses Pi's existing credentials and status API without replacing the footer, so it composes with footer extensions like `pi-footer`.
-- Keeps the last good snapshot for the same account if an endpoint fails, and clears cached data when you switch accounts or log out.
-- Traces virtual models (such as `pi-model-aliases` with `api: "pi-virtual"`) to their physical provider after the first confirmed assistant response.
-- Supports custom HTTPS usage endpoints and per-provider formatting, colors, windows, and group filters.
+Run `/reload` in Pi, then `/usage`. The extension uses your [existing provider credentials](#supported-providers). If a refresh fails, the footer marks the last reading `(stale)`. Check `/usage` for the update time and error. Press `r` to retry.
 
-## Usage
+![The /usage panel cycles through example quotas for Codex, Claude, Gemini via Antigravity, OpenCode Go and GitHub Copilot.](https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/usage/docs/demo.gif)
+
+## Show limits in the footer
+
+The standard footer works as is. To see the five-hour and weekly windows together or move them to their own row with [pi-footer](https://www.npmjs.com/package/@patrick-lindemann/pi-footer), [copy the layout and provider settings](https://github.com/patrick-lindemann/pi-extensions/blob/main/examples/footer/README.md#subscription-limits).
 
 `pi-usage` registers two public status keys that appear on Pi's status line (or anywhere a footer extension places them):
 
 | Key | Value | Example |
 | --- | --- | --- |
-| `pi-usage.tps` | Output speed of the last response (when `speed.enabled` is `true`) | `TPS58` |
+| `pi-usage.tps` | Output tokens per second (when `speed.enabled` is `true`) | `TPS58` |
 | `pi-usage.quota` | Quota windows of the active model's provider | `16%/5h ↺3h 30%/F ↺4d` |
 
-Run `/usage` to open the tabbed panel for every supported provider that has models in Pi. The panel opens on the active model's provider. Use `/usage <provider>` (exact Pi provider ID or family ID) to jump straight to another provider.
+### Show token throughput in the status bar
 
-Inside the panel:
+To see `58 tok/s` instead of `TPS58`, add this setting to `~/.pi/agent/usage.json` and run `/reload`:
+
+```json
+{
+  "speed": { "enabled": true, "format": "{value} tok/s" }
+}
+```
+
+Pi estimates the speed while the reply streams. When the reply ends, it uses the provider's output token count if available. The timer starts at the first output, so time spent waiting for the reply doesn't lower the rate.
+
+### Get a warning before you hit a limit
+
+To see a warning in the conversation at 75% and 90% usage, merge this into `~/.pi/agent/usage.json` and run `/reload`:
+
+```json
+{
+  "display": {
+    "notify": true,
+    "colors": { "warning": { "at": 75 }, "critical": { "at": 90 } },
+    "staleMarker": "cached",
+    "format": "{stale} {percent}%/{label} ↺{reset}"
+  }
+}
+```
+
+The first successful reading for each account sets the baseline. Switching accounts or logging out clears the previous account's cached reading. Pi warns when a subsequent reading for the active provider crosses a threshold from below. A jump past both thresholds produces one notice. The notice appears in the terminal chat, never in the saved session or model input.
+
+## Compare providers with /usage
+
+The panel opens on the active model's provider. To open another tab directly, pass the Pi provider ID or family ID, for example `/usage openai-codex`.
 
 - `Tab` or `←`/`→` switches providers (each tab loads on first open).
 - `r` refreshes the current tab.
@@ -46,7 +75,7 @@ Inside the panel:
 | Antigravity | `antigravity*` | 5-hour and weekly per model group | `agy --print /usage` |
 | Grok (SuperGrok CLI) | any ID containing `grok` | weekly or monthly credits, prepaid balance | `cli-chat-proxy.grok.com/v1/billing` |
 | xAI (SuperGrok & API) | `xai`, `xai-*` | weekly or monthly credits (`/login xai`) or prepaid balance | `cli-chat-proxy.grok.com/v1/billing` / `management-api.x.ai` |
-| OpenCode Go | `opencode-go`, `opencode-go-*`, `opencode` (with a Go key) | rolling 5-hour, weekly, monthly | `opencode.ai/inference/go/v1/usage` (fallback `/zen/go/v1/usage`) |
+| [OpenCode Go](https://opencode.ai/docs/go/#usage) | `opencode-go`, `opencode-go-*`, `opencode` (with a Go key) | rolling 5-hour, weekly, monthly | `opencode.ai/inference/go/v1/usage` (fallback `/zen/go/v1/usage`) |
 | GLM Coding Plan | `zai*`, `glm*` | 5-hour, weekly, monthly (MCP) | `api.z.ai` (`zai`) / `open.bigmodel.cn` (`zai-coding-cn`) |
 | Kimi Code | `kimi*` | 5-hour, weekly, monthly | `api.kimi.com/coding/v1/usages` |
 | MiniMax Token Plan | `minimax*` | 5-hour and weekly per model | `api.minimax.io` (`minimax`) / `api.minimaxi.com` (`minimax-cn`) |
@@ -65,7 +94,7 @@ Most providers read credentials through Pi's model registry (`getApiKeyAndHeader
 - `claude-code` and `claude-bridge` read Claude Code's stored login (macOS Keychain or `~/.claude/.credentials.json`). `anthropic` requires Pi's `/login` OAuth token and ignores pay-as-you-go `ANTHROPIC_API_KEY` keys.
 - `openai-codex` requires Pi's ChatGPT OAuth token and ignores pay-as-you-go `OPENAI_API_KEY` keys.
 - `github-copilot` OAuth logins read the original GitHub token stored by Pi in `auth.json` (or `COPILOT_GITHUB_TOKEN` for token auth), rather than Pi's exchanged inference token.
-- `antigravity` runs `agy --print /usage` (uses no tokens). Set `AGY_BIN` if `agy` is not on `PATH`.
+- `antigravity` runs `agy --print /usage` (uses no tokens). Set `AGY_BIN` if `agy` is not on `PATH`. The panel shows Gemini groups by default. These are [Antigravity quotas](https://antigravity.google/docs/plans), separate from Google AI Ultra and Gemini API billing.
 - `grok` reads `grok login` tokens from `~/.grok/auth.json` (or `$GROK_HOME`).
 - `xai` uses Pi's `/login xai` OAuth token for SuperGrok credit billing when logged in with OAuth. For API teams without OAuth, inference keys cannot read billing; set `XAI_MANAGEMENT_API_KEY` and `XAI_TEAM_ID`.
 - Regional providers (`zai` vs `zai-coding-cn`, `minimax` vs `minimax-cn`, `moonshotai` vs `moonshotai-cn`, and `xiaomi-token-plan-{ams,sgp,cn}`) route strictly to their matching regional host and never fall back across regions.
@@ -74,19 +103,24 @@ Most providers read credentials through Pi's model registry (`getApiKeyAndHeader
 
 DeepSeek, Moonshot, Xiaomi MiMo API, Vercel AI Gateway, and xAI Management API report only balances, so they appear in `/usage` rather than the status line.
 
-## Install
+## Try it for one session
 
-```sh
-pi install npm:@patrick-lindemann/pi-usage
-```
-
-To try it for one session without other extensions:
+To load only this extension:
 
 ```sh
 pi --no-extensions -e npm:@patrick-lindemann/pi-usage
 ```
 
-If you previously installed `@patrick-lindemann/pi-usage-footer`, remove it first so usage is not shown twice.
+## Migrating from pi-usage-footer
+
+The old extension combined quota tracking and footer layout. Remove it before installing `pi-usage` so you don't get duplicate readings:
+
+```sh
+pi remove npm:@patrick-lindemann/pi-usage-footer
+pi install npm:@patrick-lindemann/pi-usage
+```
+
+Restart Pi. If you want a custom layout, install `@patrick-lindemann/pi-footer` separately. It reads `footer.json`; provider settings go in `usage.json`.
 
 ## Configuration
 
@@ -165,12 +199,14 @@ Create `~/.pi/agent/usage.json` (or `$PI_CODING_AGENT_DIR/usage.json`). All keys
 
 ### `display`
 
-Each provider can override `format`, `separator`, `resetFormat`, `barColor`, and `colors` inside `providers.<id>.display`.
+Each provider can override `notify`, `staleMarker`, `format`, `separator`, `resetFormat`, `barColor`, and `colors` inside `providers.<id>.display`.
 
 | Key | Default | Description |
 | --- | --- | --- |
 | `status` | `true` | `false` hides `pi-usage.quota` from the status line while keeping `/usage`. |
 | `format` | `"{percent}%/{label} ↺{reset}"` | Template rendered once per status window. |
+| `staleMarker` | `"(stale)"` | Appended once after failed refreshes unless you place `{stale}` in the template. Use `false` to hide it. |
+| `notify` | `false` | `true` warns at both color thresholds. `"critical"` warns only at the critical threshold. With colors disabled the thresholds are 80% and 90%. |
 | `separator` | `" "` | Text inserted between status windows. |
 | `resetFormat` | `"compact"` | How `{reset}` formats the reset time: `"compact"` (`1h12m`), `"clock"` (`15:30`, or `Mon 15:30` if >24h away), or `"both"` (`1h12m (15:30)`). |
 | `barWidth` | `30` | Width of `/usage` progress bars in characters. |
@@ -186,6 +222,7 @@ Each provider can override `format`, `separator`, `resetFormat`, `barColor`, and
 | `{remaining}` | `100` minus `{percent}` | `58` |
 | `{label}` | Short window label (`5h`, `D`, `W`, `M`, `F`) | `5h` |
 | `{reset}` | Reset time formatted by `resetFormat` | `1h12m` |
+| `{stale}` | `staleMarker` per window after a failed refresh, empty after success | `(stale)` |
 
 When a window has no reset time, `{reset}` and any punctuation directly before it (such as `↺`) are omitted.
 
@@ -198,7 +235,7 @@ Overrides inherit independently: exact Pi provider ID → family ID → top-leve
 | `enabled` | `true` | `false` disables polling, the status entry, and the `/usage` tab for this provider. |
 | `windows` | inherited | Window IDs to show in the status line for this provider. |
 | `groups` | inherited | Quota group fragments to show in `/usage` (Antigravity defaults to `["gemini"]`). |
-| `display` | inherited | Overrides for `format`, `separator`, `resetFormat`, `barColor`, and `colors`. |
+| `display` | inherited | Overrides for `notify`, `staleMarker`, `format`, `separator`, `resetFormat`, `barColor`, and `colors`. |
 | `endpoints` | bundled | One HTTPS URL or an ordered fallback list of HTTPS URLs. Ignored by Antigravity, OpenRouter, and xAI Management API. For Radius, the first URL sets the gateway origin. |
 
 ### Window IDs by provider
@@ -234,35 +271,6 @@ To add an unsupported provider, configure its exact Pi provider ID with an `endp
 - Some Pi providers expose no read-only quota or balance API for their inference credentials and are intentionally not guessed: `openai` (Sign in with ChatGPT and API keys), `anthropic` API keys, `google` API keys and `google-vertex`, `qwen-token-plan*` (requires browser cookies), `meta` (key endpoint mints a new key instead of reading), and inference-only cloud/API providers.
 - For `speed`, reasoning tokens that a provider counts in `usage.output` without streaming text deltas inflate the final tokens-per-second figure.
 
-## Develop
+## Development
 
-See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md) in the repository root.
-
-### Verify live routes and handle endpoint drift
-
-Default tests (`npm test`) run completely offline with stubbed credentials and blocked network access. To verify one route against a live account you own, run the opt-in check script explicitly from the repository root:
-
-```sh
-# Explicit environment variable (never auto-discovers personal logins)
-TEST_TOKEN=... npm run usage:live-check -- --route google-ai-ultra --token-env TEST_TOKEN
-
-# Or explicitly opt in to read only that single route from Pi's auth.json
-npm run usage:live-check -- --route google-ai-ultra --use-pi-auth
-
-# Local CLI routes require explicit --use-cli
-npm run usage:live-check -- --route antigravity --use-cli
-```
-
-The command sends bounded HTTPS requests without following redirects, fails if HTTP 200 returns no meaningful quota or balance data, skips when credentials are absent, and prints only a sanitized report (`date`, `piVersion`, `route`, `provider`, `outcome`, `requests`, `summary`). Never paste raw tokens, account IDs, emails, headers, or response bodies into issues or commit messages.
-
-When an upstream schema drifts (or the weekly `Usage Provider Drift` workflow opens a `usage-drift` issue):
-
-1. Compare the live check summary with the provider's web dashboard or official CLI.
-2. Record only the date, Pi version, route, and observed schema difference.
-3. Update the minimal sanitized fixture (with `source`, `version`, and `date`) in `packages/usage/tests/fixtures.ts`, update the parser/provider adapter (and `KNOWN_PI_PROVIDERS` / `KNOWN_PI_OAUTH_PROVIDERS` in `scripts/check-usage-drift.ts` if Pi changed its built-in catalog), and run `npm run check && npm test`.
-
-To run the unauthenticated upstream drift check locally (checks the latest `@earendil-works/pi-ai` catalog, Radius OpenAPI schema, and public endpoint liveness without credentials):
-
-```sh
-npm run check:usage-drift
-```
+See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md).

@@ -9,7 +9,7 @@ export type ResetFormat = "compact" | "clock" | "both";
 const resetFormats: readonly ResetFormat[] = ["compact", "clock", "both"];
 
 /** The `display` keys that the root and every provider can override. */
-const displayKeys = ["format", "separator", "resetFormat", "barColor", "colors"] as const;
+const displayKeys = ["format", "separator", "resetFormat", "barColor", "colors", "staleMarker", "notify"] as const;
 
 /** Settings of `usage.json`, with defaults for every missing value. */
 export interface UsageConfig {
@@ -38,7 +38,11 @@ export interface Display {
   windows?: readonly string[];
   /** Name fragments of the quota groups that `/usage` shows, case-insensitive. Unset uses the provider's default. */
   groups?: readonly string[];
-  /** Template of one window in the status entry, with `{percent}`, `{remaining}`, `{label}` and `{reset}`. */
+  /** Optional marker for the last good reading after a failed refresh. */
+  staleMarker?: string | false;
+  /** Warn on upward threshold crossings in Pi's UI only. */
+  notify?: boolean | "critical";
+  /** One window in the status entry, with `{percent}`, `{remaining}`, `{label}`, `{reset}` and `{stale}`. */
   format: string;
   /** Text that joins the windows in the status entry. */
   separator: string;
@@ -99,7 +103,7 @@ export interface LoadedConfig {
 
 const defaultSpeed: SpeedDisplay = { enabled: false, format: "TPS{value}", color: "dim" };
 
-const defaultColors: DisplayColors = {
+export const defaultColors: DisplayColors = {
   normal: "dim",
   warning: { at: 80, color: "warning" },
   critical: { at: 90, color: "error" },
@@ -107,6 +111,8 @@ const defaultColors: DisplayColors = {
 
 const defaultDisplay: DisplaySettings = {
   status: true,
+  notify: false,
+  staleMarker: "(stale)",
   format: "{percent}%/{label} ↺{reset}",
   separator: " ",
   resetFormat: "compact",
@@ -286,6 +292,12 @@ function _readColors(value: unknown, path: string, warn: Warn): ColorOverrides |
 function _readDisplayKeys(source: Record<string, unknown>, path: string, warn: Warn): DisplayOverrides {
   return {
     format: _readValue(source.format, undefined, `${path}format`, "a template", warn, _readText),
+    staleMarker: _readValue(source.staleMarker, undefined, `${path}staleMarker`, "a marker or false", warn, (value) =>
+      value === false ? false : _readText(value),
+    ),
+    notify: _readValue(source.notify, undefined, `${path}notify`, 'true, false or "critical"', warn, (value) =>
+      value === "critical" ? ("critical" as const) : _readBoolean(value),
+    ),
     separator: _readValue(source.separator, undefined, `${path}separator`, "a string", warn, (separator) =>
       typeof separator === "string" ? separator : undefined,
     ),
@@ -378,6 +390,8 @@ function _mergeDisplay(base: Display, override: DisplayOverrides | undefined): D
     ...(windows === undefined ? {} : { windows }),
     ...(groups === undefined ? {} : { groups }),
     format: override?.format ?? base.format,
+    staleMarker: override?.staleMarker ?? base.staleMarker,
+    notify: override?.notify ?? base.notify,
     separator: override?.separator ?? base.separator,
     resetFormat: override?.resetFormat ?? base.resetFormat,
     barColor: override?.barColor ?? base.barColor,

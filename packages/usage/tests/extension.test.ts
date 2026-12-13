@@ -231,6 +231,56 @@ test("shows the panel within the terminal width, refreshes on r and closes on Es
   assert.equal(closed, true);
 });
 
+test("marks a cached value on failure, clears on recovery and stays silent by default", async (t) => {
+  let value = 42;
+  const run = await _start(t, {}, async () => {
+    if (value < 0) {
+      throw new Error("offline");
+    }
+    return _usage(value);
+  });
+  await _settle();
+  const refresh = _readHandler(run.handlers, "agent_settled");
+  value = -1;
+  refresh({}, run.ctx);
+  await _settle();
+  assert.equal(run.statuses.get("pi-usage.quota"), "42%/5h (stale)");
+  value = 93;
+  refresh({}, run.ctx);
+  await _settle();
+  assert.equal(run.statuses.get("pi-usage.quota"), "93%/5h");
+  assert.deepEqual(run.notes, []);
+});
+
+test("notifies only the UI on upward threshold crossings, not every poll or the first reading", async (t) => {
+  let value = 95;
+  const run = await _start(t, { display: { notify: true, colors: { warning: { at: 70 } } } }, async () =>
+    _usage(value),
+  );
+  await _settle();
+  for (value of [96, 3, 69, 70, 71, 89, 90, 93, 0, 95]) {
+    _readHandler(run.handlers, "agent_settled")({}, run.ctx);
+    await _settle();
+  }
+  assert.deepEqual(
+    run.notes,
+    [70, 90, 95].map((n) => `Codex — 5-hour limit: ${n}% used`),
+  );
+});
+
+test("critical-only notifications work with hidden status and disabled colors", async (t) => {
+  let value = 5;
+  const run = await _start(t, { display: { status: false, colors: false, notify: "critical" } }, async () =>
+    _usage(value),
+  );
+  await _settle();
+  for (value of [80, 90]) {
+    _readHandler(run.handlers, "agent_settled")({}, run.ctx);
+    await _settle();
+  }
+  assert.deepEqual(run.notes, ["Codex — 5-hour limit: 90% used"]);
+});
+
 test("shows the first line of a multi-line error in the panel", async (t) => {
   const { commands, ctx } = await _start(t, {}, () => Promise.reject(new Error("Command failed: agy\nstderr line")));
   const notes: string[] = [];
@@ -494,7 +544,7 @@ test("preserves cached quota for the same account on 429, timeout and expired OA
   nextFetch = async () => new Response("{}", { status: 429 });
   notes.length = 0;
   await _usageCommand(commands).handler("google-ai-ultra", { ...ultraCtx, mode: "rpc" });
-  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h");
+  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h (stale)");
   assert.match(notes.at(-1) ?? "", /15% used/u);
   assert.match(notes.at(-1) ?? "", /Refresh failed: Rate-limited \(HTTP 429\)/u);
 
@@ -504,14 +554,14 @@ test("preserves cached quota for the same account on 429, timeout and expired OA
   };
   notes.length = 0;
   await _usageCommand(commands).handler("google-ai-ultra", { ...ultraCtx, mode: "rpc" });
-  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h");
+  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h (stale)");
   assert.match(notes.at(-1) ?? "", /Refresh failed: The operation was aborted due to timeout/u);
 
   // Same account + expired 7-day OAuth preserves cached snapshot while surfacing the reauth message.
   authResult = { ok: false, error: "Google AI Ultra sign-in expired. Run /login google-ai-ultra." };
   notes.length = 0;
   await _usageCommand(commands).handler("google-ai-ultra", { ...ultraCtx, mode: "rpc" });
-  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h");
+  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h (stale)");
   assert.match(notes.at(-1) ?? "", /Refresh failed: Google AI Ultra sign-in expired\. Run \/login google-ai-ultra\./u);
 
   // Reauthenticating as the same account (same JWT sub, fresh token) refreshes cleanly and clears the error.
@@ -545,7 +595,9 @@ test("preserves cached quota for the same account on 429, timeout and expired OA
 
 test("traces virtual models only after a confirmed physical response and clears on model change", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: fixedNow });
-  const { handlers, commands, statuses, notes, ctx } = await _start(t, {}, () => Promise.resolve(_usage(42)));
+  const { handlers, commands, statuses, notes, ctx } = await _start(t, { display: { notify: true } }, () =>
+    Promise.resolve(_usage(42)),
+  );
   await _settle();
 
   const fetchMock = _readMock(globalThis.fetch);
@@ -627,6 +679,20 @@ test("traces virtual models only after a confirmed physical response and clears 
   await _usageCommand(commands).handler("", { ...virtualCtx, mode: "rpc" });
   assert.match(notes.at(-1) ?? "", /^Google AI Ultra \(google-ai-ultra\)/u);
 
+  // Compare readings only for the confirmed account behind the alias.
+  notes.length = 0;
+  let remainingPercentage = 15;
+  fetchMock.mock.mockImplementation(async () => Response.json({ remainingPercentage }));
+  registry.getApiKeyAndHeaders = async () => ({ ok: true, apiKey: createFakeJwt({ sub: "user-b" }) });
+  _readHandler(handlers, "agent_settled")({}, virtualCtx);
+  await _settle();
+  assert.equal(statuses.get("pi-usage.quota"), "85%/M");
+  assert.deepEqual(notes, []);
+  remainingPercentage = 5;
+  _readHandler(handlers, "agent_settled")({}, virtualCtx);
+  await _settle();
+  assert.match(notes.at(-1) ?? "", /Google AI Ultra .*95% used/u);
+
   // Switching to another virtual model clears the previous trace immediately.
   await _readHandler(handlers, "model_select")({}, { ...ctx, model: virtualFast, modelRegistry: registry });
   await _settle();
@@ -655,7 +721,7 @@ test("traces virtual models only after a confirmed physical response and clears 
     },
   );
   await _settle();
-  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h");
+  assert.equal(statuses.get("pi-usage.quota"), "95%/M");
 
   await _readHandler(handlers, "session_start")(
     {},

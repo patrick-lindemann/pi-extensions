@@ -65,6 +65,21 @@ test("shows the profile's status windows unless the configuration selects window
   assert.equal(formatQuota(snapshot, profile, { ...plain, separator: " · " }, theme), "10%/5h · 30%/F");
 });
 
+test("stale markers append once, can be placed per window and disappear on fresh reads", () => {
+  const snapshot = _snapshot({ fiveHour: 10, weekly: 20 });
+  const both: Display = { ...display, windows: ["fiveHour", "weekly"], colors: false, staleMarker: "cached" };
+  assert.equal(formatQuota(snapshot, profile, both, theme, true), "10% 20% cached");
+  const placed = { ...both, format: "{stale} {remaining}%" };
+  assert.equal(formatQuota(snapshot, profile, placed, theme, true), "cached 90% cached 80%");
+  assert.equal(formatQuota(snapshot, profile, placed, theme), "90% 80%");
+  assert.equal(formatQuota(snapshot, profile, { ...placed, staleMarker: false }, theme, true), "90% 80%");
+  assert.equal(formatQuota(undefined, profile, both, theme, true), undefined);
+  for (const format of ["{percent}% {stale} {reset}", "{percent}% {reset} {stale}"]) {
+    assert.equal(formatQuota(snapshot, profile, { ...both, format }, theme, true), "10% cached 20% cached");
+    assert.equal(formatQuota(snapshot, profile, { ...both, format }, theme), "10% 20%");
+  }
+});
+
 test("formats the reset time as a countdown, a clock time, or both", (t) => {
   const now = Date.UTC(2026, 11, 7, 14, 0);
   t.mock.timers.enable({ apis: ["Date"], now });

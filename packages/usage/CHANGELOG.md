@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Failed refreshes mark the last good footer reading as stale. Customize `display.staleMarker` or position it with `{stale}`.
+- Set `display.notify` to `true` or `"critical"` for quota warnings in the terminal without sending them to the model.
 - Native Google AI Ultra (`google-ai-ultra`, Pi 1.10.0+) monthly quota and per-model usage shares via `generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota`, isolated from Antigravity, Gemini API keys, and Vertex AI.
 - Native xAI OAuth (`/login xai`) SuperGrok credit billing alongside the existing xAI Management API balance mode, plus unified monthly billing fallback and fresh active weekly period handling for Grok and xAI.
 - Xiaomi MiMo Token Plan (`xiaomi-token-plan-ams`, `xiaomi-token-plan-sgp`, `xiaomi-token-plan-cn`) and Xiaomi MiMo API balance (`xiaomi`) providers.
@@ -21,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Added a `/usage` demo comparing five providers, a guide to showing weekly and five-hour limits together, and migration steps for `pi-usage-footer`.
 - Updated OpenCode Go to query `opencode.ai/inference/go/v1/usage` first with `/zen/go/v1/usage` as a fallback, and matched `opencode-go-*`, `openai-codex-*`, `anthropic-*`, `claude-code-*`, `claude-bridge*`, `github-copilot-*`, `xai-*`, `radius-*`, and `vercel-ai-gateway-*` multi-account IDs.
 - Extended Codex parsing for `spend_control.individual_limit` and unlimited credits, Claude parsing for `spend` money objects and live non-binding limits, Copilot parsing for `quota_reset_date_utc`, `token_based_billing` (AI credits), `overage_count`, and all-unlimited plans, Z.AI parsing for daily/monthly units and `success: false`, MiniMax parsing for exhausted/unlimited statuses and `base_resp` errors, and Kimi parsing for `remaining`/`limit` fallback.
 

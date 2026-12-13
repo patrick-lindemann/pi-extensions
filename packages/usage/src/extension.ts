@@ -1,9 +1,9 @@
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isEnabled, loadConfig, resolveDisplay, type UsageConfig } from "./config/config.ts";
+import { defaultColors, isEnabled, loadConfig, resolveDisplay, type UsageConfig } from "./config/config.ts";
 import { createPanel, filterGroups, type PanelEntry, renderPlain } from "./panel.ts";
 import { type ProviderContext, type ResolvedProvider, resolveProvider } from "./providers/index.ts";
 import { formatSpeed, SpeedTracker } from "./speed.ts";
-import { applyColor, formatQuota } from "./status.ts";
+import { applyColor, formatQuota, formatReset } from "./status.ts";
 import { readRecord, readString, type Snapshot } from "./usage.ts";
 
 /**
@@ -180,6 +180,44 @@ export function registerExtension(pi: ExtensionAPI): void {
     return model === ctx.model ? ctx : { model, modelRegistry: ctx.modelRegistry };
   }
 
+  // UI notifications appear in the terminal conversation without entering the session or model context.
+  function _notifyCrossings({ cacheKey, provider }: ResolvedProvider, previous: Snapshot, next: Snapshot): void {
+    if (!config || !statusCtx?.hasUI || _effectiveModel(statusCtx)?.provider !== cacheKey) {
+      return;
+    }
+    const display = resolveDisplay(config, cacheKey, provider.id);
+    if (!display.notify) {
+      return;
+    }
+    const { warning, critical } = display.colors || defaultColors;
+    const notices: string[] = [];
+    for (const window of next.windows) {
+      if (!window.id) {
+        continue;
+      }
+      const before = previous.windows.find((w) => w.id === window.id && w.group === window.group);
+      if (!before) {
+        continue;
+      }
+      const percent = Math.round(window.usedPercent);
+      const crossed = (at: number) => Math.round(before.usedPercent) < at && percent >= at;
+      if (!crossed(critical.at) && !(display.notify === true && crossed(warning.at))) {
+        continue;
+      }
+      const reset = formatReset(window, display.resetFormat);
+      const label = [window.group, window.label]
+        .filter(Boolean)
+        .join(" · ")
+        .replace(/\p{Cc}/gu, "");
+      notices.push(
+        `${label}: ${percent}% used${reset ? ` (resets ${display.resetFormat === "clock" ? "at" : "in"} ${reset})` : ""}`,
+      );
+    }
+    if (notices.length) {
+      statusCtx.ui.notify(`${provider.name} — ${notices.join("; ")}`, "warning");
+    }
+  }
+
   /**
    * Fetches the usage of a provider and updates the status. It never rejects.
    * @param force Starts a new fetch even if one is running. The newest fetch wins, and an older one that ends later
@@ -223,6 +261,7 @@ export function registerExtension(pi: ExtensionAPI): void {
           accountKey === null ||
           (accountKey !== undefined && previousAccount !== undefined && accountKey !== previousAccount);
         if (snapshot) {
+          const previous = accountKey === previousAccount ? snapshots.get(key) : undefined;
           snapshots.set(key, snapshot);
           if (accountKey) {
             accountKeys.set(key, accountKey);
@@ -230,6 +269,9 @@ export function registerExtension(pi: ExtensionAPI): void {
             accountKeys.delete(key);
           }
           errors.delete(key);
+          if (previous) {
+            _notifyCrossings(resolved, previous, snapshot);
+          }
         } else {
           if (accountChanged) {
             snapshots.delete(key);
@@ -260,6 +302,7 @@ export function registerExtension(pi: ExtensionAPI): void {
           resolved.provider.windows,
           resolveDisplay(config, id, resolved.provider.id),
           ctx.ui.theme,
+          errors.has(resolved.cacheKey),
         )
       : undefined;
   }
@@ -397,6 +440,10 @@ export function registerExtension(pi: ExtensionAPI): void {
     timer = undefined;
     statusCtx = undefined;
     tracedVirtual = undefined;
+    pending.clear();
+    snapshots.clear();
+    accountKeys.clear();
+    errors.clear();
   });
   pi.registerCommand("usage", {
     description: "Show subscription usage and balances. Switch providers with Tab, or name one: `/usage <provider>`",
