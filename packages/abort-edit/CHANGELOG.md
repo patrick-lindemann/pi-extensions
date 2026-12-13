@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Added a demo showing how to restore a prompt with Esc and edit it before resending.
+
 ## [0.2.1] - 2026-12-11
 
 ### Changed
