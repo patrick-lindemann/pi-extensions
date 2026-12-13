@@ -85,6 +85,30 @@ test("formats the reset time as a countdown, a clock time, or both", (t) => {
   assert.equal(formatReset({}, "both"), undefined);
 });
 
+test("distinguishes 0%, 100%, unlimited/details-only snapshots and absent reset times", () => {
+  const plain: Display = {
+    barColor: "accent",
+    barWidth: 30,
+    separator: " ",
+    resetFormat: "compact",
+    format: "{percent}%/{label} ↺{reset}",
+    colors: false,
+  };
+  const monthlyProfile: WindowSpec[] = [{ id: "monthly", label: "Monthly quota", short: "M", status: true }];
+  assert.equal(formatQuota(_snapshot({ monthly: 0 }), monthlyProfile, plain, theme), "0%/M");
+  assert.equal(formatQuota(_snapshot({ monthly: 100 }), monthlyProfile, plain, theme), "100%/M");
+
+  // Unlimited or detail-only snapshots must omit the status entry instead of inventing 0%.
+  const unlimitedSnapshot: Snapshot = {
+    fetchedAt: 0,
+    windows: [],
+    balances: [],
+    details: [{ label: "Quota", value: "Unlimited" }],
+  };
+  assert.equal(formatQuota(unlimitedSnapshot, monthlyProfile, plain, theme), undefined);
+  assert.equal(formatQuota(undefined, monthlyProfile, plain, theme), undefined);
+});
+
 function _snapshot(percents: Record<string, number>): Snapshot {
   const windows = Object.entries(percents).map(([id, usedPercent]) => ({ id, label: id, usedPercent }));
   return { fetchedAt: 0, windows, balances: [] };

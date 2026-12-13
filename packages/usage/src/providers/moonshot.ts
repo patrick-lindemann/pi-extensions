@@ -1,4 +1,4 @@
-import { type Balance, createSnapshot, readNumber, readRecord } from "../usage.ts";
+import { type Balance, createSnapshot, readNumber, readRecord, readString } from "../usage.ts";
 import { HttpUsageProvider, type ProviderContext } from "./provider.ts";
 
 const globalEndpoint = "https://api.moonshot.ai/v1/users/me/balance";
@@ -9,16 +9,15 @@ export class MoonshotProvider extends HttpUsageProvider {
   readonly id = "moonshotai";
   readonly name = "Moonshot";
   readonly windows = [];
-  readonly endpoints = [globalEndpoint, chinaEndpoint];
+  readonly endpoints = [globalEndpoint];
 
   matches(providerId: string): boolean {
     return providerId.startsWith("moonshot");
   }
 
   async fetchUsage(ctx: ProviderContext, endpoints?: readonly string[]) {
-    // A key works only in its own region, so the region of the active provider goes first.
-    const regional = ctx.model?.provider.endsWith("-cn") ? [chinaEndpoint, globalEndpoint] : this.endpoints;
-    return super.fetchUsage(ctx, endpoints ?? regional);
+    // Keys are strictly region-bound, so never send a key to the other region's host.
+    return await super.fetchUsage(ctx, endpoints ?? [_regionalEndpoint(ctx)]);
   }
 
   protected parse(payload: unknown, url: string) {
@@ -38,4 +37,11 @@ export class MoonshotProvider extends HttpUsageProvider {
     }
     return createSnapshot([], balances);
   }
+}
+
+function _regionalEndpoint(ctx: ProviderContext): string {
+  const providerId = ctx.model?.provider ?? "";
+  const baseUrl =
+    ctx.model && "baseUrl" in ctx.model ? (readString((ctx.model as { baseUrl?: unknown }).baseUrl) ?? "") : "";
+  return providerId.endsWith("-cn") || baseUrl.includes("moonshot.cn") ? chinaEndpoint : globalEndpoint;
 }

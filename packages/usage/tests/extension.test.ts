@@ -6,6 +6,7 @@ import { type Mock, type TestContext, test } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type Component, rgbColor, visibleWidth } from "@earendil-works/pi-tui";
 import type { orderTargets } from "../src/extension.ts";
+import { createFakeJwt, fixedNow, fixtures } from "./fixtures.ts";
 
 type Handler = (event?: unknown, ctx?: unknown) => unknown;
 type Command = { handler: (args: string, ctx: unknown) => Promise<void> };
@@ -386,6 +387,299 @@ test("keeps the active provider first and orders the other tabs by providerOrder
     "claude-code",
     "openai-codex-2",
   ]);
+});
+
+test("shares Google AI Ultra quota across model switches and stays isolated from Antigravity and Gemini API", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: fixedNow });
+  const { handlers, commands, statuses, notes, ctx } = await _start(t, {}, () => Promise.resolve(_usage(42)));
+  await _settle();
+
+  const requests: string[] = [];
+  const fetchMock = _readMock(globalThis.fetch);
+  let ultraPayload: unknown = fixtures.googleAiUltraActive.payload;
+  fetchMock.mock.mockImplementation(async (url: unknown) => {
+    requests.push(String(url));
+    return Response.json(ultraPayload);
+  });
+
+  const hydrogen = { id: "gemini-4-hydrogen", provider: "google-ai-ultra" };
+  const neon = { id: "gemini-4-neon", provider: "google-ai-ultra" };
+  const geminiApi = { id: "gemini-2.5-pro", provider: "google" };
+  const agyModel = { id: "gemini-3-pro", provider: "antigravity" };
+  const registry = {
+    getAvailable: () => [hydrogen, neon, geminiApi, agyModel],
+    isUsingOAuth: (model: { provider: string }) => model.provider === "google-ai-ultra",
+    getApiKeyAndHeaders: async (model: { provider: string }) => {
+      if (model.provider === "google-ai-ultra") {
+        return { ok: true, apiKey: createFakeJwt({ sub: "ultra-account-1" }) };
+      }
+      if (model.provider === "google") {
+        return { ok: true, apiKey: "AIzaSy-api-key" };
+      }
+      return { ok: false, error: "No API key found" };
+    },
+  };
+
+  requests.length = 0;
+  await _readHandler(handlers, "model_select")({}, { ...ctx, model: hydrogen, modelRegistry: registry });
+  await _settle();
+  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h");
+  assert.deepEqual(requests, ["https://generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota"]);
+
+  // Switching to another Google AI Ultra model keeps the shared quota immediately.
+  await _readHandler(handlers, "model_select")({}, { ...ctx, model: neon, modelRegistry: registry });
+  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h");
+  await _settle();
+  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h");
+
+  // Absent resetTime omits the reset suffix without inventing one.
+  ultraPayload = fixtures.googleAiUltraFresh.payload;
+  await _readHandler(handlers, "model_select")({}, { ...ctx, model: hydrogen, modelRegistry: registry });
+  await _settle();
+  assert.equal(statuses.get("pi-usage.quota"), "0%/M");
+
+  // Switching to a Gemini API key model clears the status and never queries Google AI Ultra.
+  const callsBeforeGoogle = requests.length;
+  await _readHandler(handlers, "model_select")({}, { ...ctx, model: geminiApi, modelRegistry: registry });
+  await _settle();
+  assert.equal(statuses.has("pi-usage.quota"), false);
+  assert.equal(requests.length, callsBeforeGoogle);
+
+  // /usage shows Google AI Ultra details cleanly and excludes the google API key provider.
+  ultraPayload = fixtures.googleAiUltraActive.payload;
+  notes.length = 0;
+  await _usageCommand(commands).handler("google-ai-ultra", {
+    ...ctx,
+    mode: "rpc",
+    model: hydrogen,
+    modelRegistry: registry,
+  });
+  const ultraOutput = notes.at(-1) ?? "";
+  assert.match(ultraOutput, /Google AI Ultra \(google-ai-ultra\)/u);
+  assert.match(ultraOutput, /15% used/u);
+  assert.match(ultraOutput, /Usage share \(gemini-4-hydrogen\): 62\.5%/u);
+  assert.match(ultraOutput, /Usage share \(gemini-4-neon\): 37\.5%/u);
+
+  notes.length = 0;
+  await _usageCommand(commands).handler("google", { ...ctx, mode: "rpc", model: geminiApi, modelRegistry: registry });
+  assert.match(notes.at(-1) ?? "", /No provider with usage data matches "google"/u);
+});
+
+test("preserves cached quota for the same account on 429, timeout and expired OAuth, but clears on account change or logout", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: fixedNow });
+  const { handlers, commands, statuses, notes, ctx } = await _start(t, {}, () => Promise.resolve(_usage(42)));
+  await _settle();
+
+  const model = { id: "gemini-4-hydrogen", provider: "google-ai-ultra" };
+  let authResult: { ok: true; apiKey: string } | { ok: false; error: string } = {
+    ok: true,
+    apiKey: createFakeJwt({ sub: "user-a", jti: "token-1" }),
+  };
+  let nextFetch: () => Promise<Response> = async () => Response.json(fixtures.googleAiUltraActive.payload);
+  _readMock(globalThis.fetch).mock.mockImplementation(() => nextFetch());
+
+  const registry = {
+    getAvailable: () => [model],
+    isUsingOAuth: () => true,
+    getApiKeyAndHeaders: async () => authResult,
+  };
+  const ultraCtx = { ...ctx, model, modelRegistry: registry };
+
+  // Initial load succeeds for Account A (15% used).
+  await _readHandler(handlers, "model_select")({}, ultraCtx);
+  await _settle();
+  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h");
+
+  // Same account + HTTP 429 keeps Account A's cached quota and shows Refresh failed in /usage.
+  nextFetch = async () => new Response("{}", { status: 429 });
+  notes.length = 0;
+  await _usageCommand(commands).handler("google-ai-ultra", { ...ultraCtx, mode: "rpc" });
+  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h");
+  assert.match(notes.at(-1) ?? "", /15% used/u);
+  assert.match(notes.at(-1) ?? "", /Refresh failed: Rate-limited \(HTTP 429\)/u);
+
+  // Same account + request timeout keeps cached quota and records timeout error.
+  nextFetch = async () => {
+    throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  };
+  notes.length = 0;
+  await _usageCommand(commands).handler("google-ai-ultra", { ...ultraCtx, mode: "rpc" });
+  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h");
+  assert.match(notes.at(-1) ?? "", /Refresh failed: The operation was aborted due to timeout/u);
+
+  // Same account + expired 7-day OAuth preserves cached snapshot while surfacing the reauth message.
+  authResult = { ok: false, error: "Google AI Ultra sign-in expired. Run /login google-ai-ultra." };
+  notes.length = 0;
+  await _usageCommand(commands).handler("google-ai-ultra", { ...ultraCtx, mode: "rpc" });
+  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h");
+  assert.match(notes.at(-1) ?? "", /Refresh failed: Google AI Ultra sign-in expired\. Run \/login google-ai-ultra\./u);
+
+  // Reauthenticating as the same account (same JWT sub, fresh token) refreshes cleanly and clears the error.
+  authResult = { ok: true, apiKey: createFakeJwt({ sub: "user-a", jti: "token-2" }) };
+  nextFetch = async () => Response.json({ remainingPercentage: 70 });
+  notes.length = 0;
+  await _usageCommand(commands).handler("google-ai-ultra", { ...ultraCtx, mode: "rpc" });
+  assert.equal(statuses.get("pi-usage.quota"), "30%/M");
+  assert.doesNotMatch(notes.at(-1) ?? "", /Refresh failed:/u);
+
+  // Switching to a different account (sub: user-b) whose fetch fails must NEVER reuse Account A's cached quota.
+  authResult = { ok: true, apiKey: createFakeJwt({ sub: "user-b", jti: "token-3" }) };
+  nextFetch = async () => new Response("{}", { status: 401 });
+  notes.length = 0;
+  await _usageCommand(commands).handler("google-ai-ultra", { ...ultraCtx, mode: "rpc" });
+  assert.equal(statuses.has("pi-usage.quota"), false);
+  assert.doesNotMatch(notes.at(-1) ?? "", /30% used/u);
+  assert.match(notes.at(-1) ?? "", /HTTP 401/u);
+
+  // Load succeeds for Account B, then logging out clears Account B's cached snapshot.
+  nextFetch = async () => Response.json({ remainingPercentage: 40 });
+  await _readHandler(handlers, "model_select")({}, ultraCtx);
+  await _settle();
+  assert.equal(statuses.get("pi-usage.quota"), "60%/M");
+
+  authResult = { ok: false, error: "No API key found for google-ai-ultra." };
+  await _readHandler(handlers, "model_select")({}, ultraCtx);
+  await _settle();
+  assert.equal(statuses.has("pi-usage.quota"), false);
+});
+
+test("traces virtual models only after a confirmed physical response and clears on model change", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: fixedNow });
+  const { handlers, commands, statuses, notes, ctx } = await _start(t, {}, () => Promise.resolve(_usage(42)));
+  await _settle();
+
+  const fetchMock = _readMock(globalThis.fetch);
+  let ultraCalls = 0;
+  fetchMock.mock.mockImplementation(async (url: unknown) => {
+    if (String(url).includes("getUsagePerUserQuota")) {
+      ultraCalls++;
+      return Response.json(fixtures.googleAiUltraActive.payload);
+    }
+    return Response.json(_usage(42));
+  });
+
+  const virtualSmart = { id: "smart", provider: "pi-model-aliases", api: "pi-virtual" };
+  const virtualFast = { id: "fast", provider: "pi-model-aliases", api: "pi-virtual" };
+  const physicalUltra = { id: "gemini-4-hydrogen", provider: "google-ai-ultra", api: "google-generative-ai" };
+  const registry = {
+    find: (provider: string, id: string) =>
+      provider === physicalUltra.provider && id === physicalUltra.id ? physicalUltra : undefined,
+    getAvailable: () => [virtualSmart, physicalUltra],
+    isUsingOAuth: (model: { provider: string }) => model.provider === "google-ai-ultra",
+    getApiKeyAndHeaders: async (model: { provider: string }) =>
+      model.provider === "google-ai-ultra" ? { ok: true, apiKey: "oauth-token" } : { ok: false, error: "No API key" },
+  };
+
+  // Selecting a virtual model clears prior status and never guesses a backing provider before a response.
+  const virtualCtx = { ...ctx, model: virtualSmart, modelRegistry: registry };
+  await _readHandler(handlers, "model_select")({}, virtualCtx);
+  await _settle();
+  assert.equal(statuses.has("pi-usage.quota"), false);
+  assert.equal(ultraCalls, 0);
+
+  // Error, aborted, and virtual-API messages do not confirm a physical route.
+  _readHandler(
+    handlers,
+    "message_end",
+  )({
+    message: { role: "assistant", provider: "google-ai-ultra", model: "gemini-4-hydrogen", stopReason: "error" },
+  });
+  _readHandler(
+    handlers,
+    "message_end",
+  )({
+    message: { role: "assistant", provider: "google-ai-ultra", model: "gemini-4-hydrogen", stopReason: "aborted" },
+  });
+  _readHandler(
+    handlers,
+    "message_end",
+  )({
+    message: {
+      role: "assistant",
+      provider: "google-ai-ultra",
+      model: "gemini-4-hydrogen",
+      api: "pi-virtual",
+      stopReason: "stop",
+    },
+  });
+  await _settle();
+  assert.equal(statuses.has("pi-usage.quota"), false);
+  assert.equal(ultraCalls, 0);
+
+  // A non-error physical assistant response confirms the route and activates status + /usage pinning.
+  _readHandler(
+    handlers,
+    "message_end",
+  )({
+    message: {
+      role: "assistant",
+      provider: "google-ai-ultra",
+      model: "gemini-4-hydrogen",
+      api: "google-generative-ai",
+      stopReason: "stop",
+    },
+  });
+  await _settle();
+  assert.equal(ultraCalls, 1);
+  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h");
+
+  notes.length = 0;
+  await _usageCommand(commands).handler("", { ...virtualCtx, mode: "rpc" });
+  assert.match(notes.at(-1) ?? "", /^Google AI Ultra \(google-ai-ultra\)/u);
+
+  // Switching to another virtual model clears the previous trace immediately.
+  await _readHandler(handlers, "model_select")({}, { ...ctx, model: virtualFast, modelRegistry: registry });
+  await _settle();
+  assert.equal(statuses.has("pi-usage.quota"), false);
+
+  // Resuming a session restores a trace after the last model_change, but stops at model_change.
+  await _readHandler(handlers, "session_start")(
+    {},
+    {
+      ...virtualCtx,
+      sessionManager: {
+        getBranch: () => [
+          { type: "model_change" },
+          {
+            type: "message",
+            message: {
+              role: "assistant",
+              provider: "google-ai-ultra",
+              model: "gemini-4-hydrogen",
+              api: "google-generative-ai",
+              stopReason: "stop",
+            },
+          },
+        ],
+      },
+    },
+  );
+  await _settle();
+  assert.equal(statuses.get("pi-usage.quota"), "15%/M ↺19d12h");
+
+  await _readHandler(handlers, "session_start")(
+    {},
+    {
+      ...virtualCtx,
+      sessionManager: {
+        getBranch: () => [
+          {
+            type: "message",
+            message: {
+              role: "assistant",
+              provider: "google-ai-ultra",
+              model: "gemini-4-hydrogen",
+              api: "google-generative-ai",
+              stopReason: "stop",
+            },
+          },
+          { type: "model_change" },
+        ],
+      },
+    },
+  );
+  await _settle();
+  assert.equal(statuses.has("pi-usage.quota"), false);
 });
 
 /**

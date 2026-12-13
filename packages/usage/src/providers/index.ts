@@ -5,6 +5,7 @@ import { CodexProvider } from "./codex.ts";
 import { CopilotProvider } from "./copilot.ts";
 import { CustomProvider } from "./custom.ts";
 import { DeepSeekProvider } from "./deepseek.ts";
+import { GoogleAiUltraProvider } from "./google-ai-ultra.ts";
 import { GrokProvider } from "./grok.ts";
 import { KimiProvider } from "./kimi.ts";
 import { MiniMaxProvider } from "./minimax.ts";
@@ -12,7 +13,10 @@ import { MoonshotProvider } from "./moonshot.ts";
 import { OpenCodeProvider } from "./opencode.ts";
 import { OpenRouterProvider } from "./openrouter.ts";
 import type { UsageProvider } from "./provider.ts";
+import { RadiusProvider } from "./radius.ts";
+import { VercelAiGatewayProvider } from "./vercel.ts";
 import { XaiProvider } from "./xai.ts";
+import { XiaomiProvider, XiaomiTokenPlanProvider } from "./xiaomi.ts";
 import { ZaiProvider } from "./zai.ts";
 
 export type { ProviderContext } from "./provider.ts";
@@ -20,6 +24,7 @@ export { UsageProvider } from "./provider.ts";
 
 /** Built-in providers. The first one that matches a Pi provider ID reads its usage. */
 export const builtinProviders: readonly UsageProvider[] = [
+  new GoogleAiUltraProvider(),
   new CodexProvider(),
   new ClaudeCodeProvider(),
   new AnthropicProvider(),
@@ -30,6 +35,10 @@ export const builtinProviders: readonly UsageProvider[] = [
   new AntigravityProvider(),
   new GrokProvider(),
   new XaiProvider(),
+  new XiaomiTokenPlanProvider(),
+  new XiaomiProvider(),
+  new RadiusProvider(),
+  new VercelAiGatewayProvider(),
   new DeepSeekProvider(),
   new OpenRouterProvider(),
   new MoonshotProvider(),

@@ -12,10 +12,11 @@ Track coding-plan quotas, prepaid balances, and output speed in [Pi](https://pi.
 ## Features
 
 - Live status line showing 5-hour, weekly, and monthly quota windows with reset countdowns and threshold colors.
-- Interactive `/usage` panel with progress bars, reset times, subscription plan names, and balances across 13 built-in providers.
+- Interactive `/usage` panel with progress bars, reset times, subscription plan names, usage details, and balances across 18 built-in providers.
 - Optional token output speed (`pi-usage.tps`) measured during streaming and finalized from reported output tokens.
 - Uses Pi's existing credentials and status API without replacing the footer, so it composes with footer extensions like `pi-footer`.
-- Keeps the last good snapshot if an endpoint fails, so transient errors never blank the display.
+- Keeps the last good snapshot for the same account if an endpoint fails, and clears cached data when you switch accounts or log out.
+- Traces virtual models (such as `pi-model-aliases` with `api: "pi-virtual"`) to their physical provider after the first confirmed assistant response.
 - Supports custom HTTPS usage endpoints and per-provider formatting, colors, windows, and group filters.
 
 ## Usage
@@ -39,29 +40,39 @@ Inside the panel:
 
 | Provider | Pi provider IDs | Data shown | Source |
 | --- | --- | --- | --- |
-| OpenAI Codex | `openai-codex`, `openai-codex-<n>` | 5-hour, weekly, model limits, credits | `chatgpt.com/backend-api/wham/usage` |
-| Claude Code / Anthropic | `claude-code`, `anthropic` | 5-hour, weekly, Fable, Opus, Sonnet, extra usage | `api.anthropic.com/api/oauth/usage` |
+| Google AI Ultra | `google-ai-ultra`, `google-ai-ultra-*` | monthly pooled allowance, per-model usage share | `generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota` |
+| OpenAI Codex | `openai-codex`, `openai-codex-*` | 5-hour, weekly, model limits, workspace spend, credits | `chatgpt.com/backend-api/wham/usage` |
+| Claude Code / Anthropic | `claude-code`, `claude-bridge`, `anthropic` (and `*-*` variants) | 5-hour, weekly, Fable, Opus, Sonnet, extra usage / spend | `api.anthropic.com/api/oauth/usage` |
 | Antigravity | `antigravity*` | 5-hour and weekly per model group | `agy --print /usage` |
-| Grok (SuperGrok) | any ID containing `grok` | weekly or monthly credits, prepaid balance | `cli-chat-proxy.grok.com/v1/billing` |
-| OpenCode Go | `opencode`, `opencode-go` | rolling 5-hour, weekly, monthly | `opencode.ai/zen/go/v1/usage` |
-| GLM Coding Plan | `zai*`, `glm*` | 5-hour, weekly, monthly (MCP) | `api.z.ai` / `open.bigmodel.cn` `api/monitor/usage/quota/limit` |
+| Grok (SuperGrok CLI) | any ID containing `grok` | weekly or monthly credits, prepaid balance | `cli-chat-proxy.grok.com/v1/billing` |
+| xAI (SuperGrok & API) | `xai`, `xai-*` | weekly or monthly credits (`/login xai`) or prepaid balance | `cli-chat-proxy.grok.com/v1/billing` / `management-api.x.ai` |
+| OpenCode Go | `opencode-go`, `opencode-go-*`, `opencode` (with a Go key) | rolling 5-hour, weekly, monthly | `opencode.ai/inference/go/v1/usage` (fallback `/zen/go/v1/usage`) |
+| GLM Coding Plan | `zai*`, `glm*` | 5-hour, weekly, monthly (MCP) | `api.z.ai` (`zai`) / `open.bigmodel.cn` (`zai-coding-cn`) |
 | Kimi Code | `kimi*` | 5-hour, weekly, monthly | `api.kimi.com/coding/v1/usages` |
-| MiniMax Token Plan | `minimax*` | 5-hour and weekly per model | `api.minimax.io` / `api.minimaxi.com` `v1/token_plan/remains` |
-| GitHub Copilot | `copilot`, `github-copilot`, `copilot-*` | monthly per quota | `api.github.com/copilot_internal/user` |
+| MiniMax Token Plan | `minimax*` | 5-hour and weekly per model | `api.minimax.io` (`minimax`) / `api.minimaxi.com` (`minimax-cn`) |
+| GitHub Copilot | `copilot`, `github-copilot`, `copilot-*`, `github-copilot-*` | monthly premium requests / AI credits, overages, unlimited status | `api.github.com/copilot_internal/user` |
+| Xiaomi MiMo Token Plan | `xiaomi-token-plan-ams`, `xiaomi-token-plan-sgp`, `xiaomi-token-plan-cn` | period credits, remaining credits | `token-plan-{ams,sgp,cn}.xiaomimimo.com/v1/platform/token_plan` |
+| Xiaomi MiMo API | `xiaomi` | cash, gift, and total available balance | `api.xiaomimimo.com/v1/platform/balance` |
+| Radius | `radius`, `radius-*` | monthly seat allowance, org credit balance, spend | `radius.pi.dev/v1/context`, `/v1/organizations/{id}/billing` |
+| Vercel AI Gateway | `vercel-ai-gateway`, `vercel-ai-gateway-*` | credit balance, total used, Token Pass | `ai-gateway.vercel.sh/v1/credits` |
 | OpenRouter | `openrouter` | key spending limit, credits | `openrouter.ai/api/v1/key`, `/credits` |
 | DeepSeek | `deepseek` | balance | `api.deepseek.com/user/balance` |
-| Moonshot | `moonshot*` | balance | `api.moonshot.ai` / `api.moonshot.cn` `v1/users/me/balance` |
-| xAI API | `xai` | prepaid balance | `management-api.x.ai` |
+| Moonshot | `moonshot*` | balance | `api.moonshot.ai` (`moonshotai`) / `api.moonshot.cn` (`moonshotai-cn`) |
 
-Most providers read credentials through Pi's model registry (`getApiKeyAndHeaders`), covering both API keys and OAuth bearer tokens. Five providers read credentials elsewhere:
+Most providers read credentials through Pi's model registry (`getApiKeyAndHeaders`), covering both API keys and OAuth bearer tokens. Route-specific rules:
 
-- `claude-code` reads Claude Code's stored login (macOS Keychain or `~/.claude/.credentials.json`). `anthropic` uses Pi's `/login` OAuth token.
+- `google-ai-ultra` requires Pi's `/login google-ai-ultra` OAuth token (Pi 1.10.0+). It stays isolated from `antigravity`, `google` (`GEMINI_API_KEY`), and `google-vertex`. Google expires these OAuth sign-ins after 7 days; when expired, `/usage` keeps the last reading for that account and reports Pi's reauthentication error.
+- `claude-code` and `claude-bridge` read Claude Code's stored login (macOS Keychain or `~/.claude/.credentials.json`). `anthropic` requires Pi's `/login` OAuth token and ignores pay-as-you-go `ANTHROPIC_API_KEY` keys.
+- `openai-codex` requires Pi's ChatGPT OAuth token and ignores pay-as-you-go `OPENAI_API_KEY` keys.
 - `github-copilot` OAuth logins read the original GitHub token stored by Pi in `auth.json` (or `COPILOT_GITHUB_TOKEN` for token auth), rather than Pi's exchanged inference token.
-- Antigravity runs `agy --print /usage` (uses no tokens). Set `AGY_BIN` if `agy` is not on `PATH`.
-- Grok reads `grok login` tokens from `~/.grok/auth.json` (or `$GROK_HOME`).
-- xAI inference keys cannot read billing. Set `XAI_MANAGEMENT_API_KEY` and `XAI_TEAM_ID`.
+- `antigravity` runs `agy --print /usage` (uses no tokens). Set `AGY_BIN` if `agy` is not on `PATH`.
+- `grok` reads `grok login` tokens from `~/.grok/auth.json` (or `$GROK_HOME`).
+- `xai` uses Pi's `/login xai` OAuth token for SuperGrok credit billing when logged in with OAuth. For API teams without OAuth, inference keys cannot read billing; set `XAI_MANAGEMENT_API_KEY` and `XAI_TEAM_ID`.
+- Regional providers (`zai` vs `zai-coding-cn`, `minimax` vs `minimax-cn`, `moonshotai` vs `moonshotai-cn`, and `xiaomi-token-plan-{ams,sgp,cn}`) route strictly to their matching regional host and never fall back across regions.
+- `radius` uses the HTTPS origin of the active model's `baseUrl` (or `providers.radius.endpoints[0]`), defaulting to `https://radius.pi.dev`.
+- Virtual models (`api: "pi-virtual"`, such as `pi-model-aliases`) show no quota until a non-error assistant response confirms the physical backing provider.
 
-DeepSeek, Moonshot, and xAI report only a balance, so they appear in `/usage` rather than the status line.
+DeepSeek, Moonshot, Xiaomi MiMo API, Vercel AI Gateway, and xAI Management API report only balances, so they appear in `/usage` rather than the status line.
 
 ## Install
 
@@ -188,18 +199,21 @@ Overrides inherit independently: exact Pi provider ID → family ID → top-leve
 | `windows` | inherited | Window IDs to show in the status line for this provider. |
 | `groups` | inherited | Quota group fragments to show in `/usage` (Antigravity defaults to `["gemini"]`). |
 | `display` | inherited | Overrides for `format`, `separator`, `resetFormat`, `barColor`, and `colors`. |
-| `endpoints` | bundled | One HTTPS URL or an ordered fallback list of HTTPS URLs. Ignored by Antigravity, OpenRouter, and xAI. |
+| `endpoints` | bundled | One HTTPS URL or an ordered fallback list of HTTPS URLs. Ignored by Antigravity, OpenRouter, and xAI Management API. For Radius, the first URL sets the gateway origin. |
 
 ### Window IDs by provider
 
 | Provider | Window IDs | Status line default |
 | --- | --- | --- |
+| Google AI Ultra, Radius | `monthly` | `monthly` |
 | Claude | `fiveHour`, `weekly`, `fable`, `opus`, `sonnet`, `extra` | `fiveHour`, `fable` |
-| Codex, Antigravity, MiniMax | `fiveHour`, `weekly` | `fiveHour` |
+| Codex | `fiveHour`, `weekly`, `spend` | `fiveHour`, `spend` (when present) |
+| Antigravity, MiniMax | `fiveHour`, `weekly` | `fiveHour` |
 | OpenCode Go, Kimi Code | `fiveHour`, `weekly`, `monthly` | `fiveHour` |
 | GLM Coding Plan | `fiveHour`, `weekly`, `monthly`, `mcp` | `fiveHour` |
+| Xiaomi MiMo Token Plan | `monthly`, `weekly`, `daily` | `monthly` |
 | GitHub Copilot | `premium`, `chat`, `completions`, `code` | `premium` |
-| Grok | `credits` | `credits` |
+| Grok, xAI (OAuth) | `credits` | `credits` |
 | OpenRouter | `key` | `key` |
 | Custom providers | `fiveHour`, `daily`, `weekly`, `monthly` | `fiveHour` |
 
@@ -215,10 +229,40 @@ To add an unsupported provider, configure its exact Pi provider ID with an `endp
 
 ## Limits
 
-- Subscription usage endpoints are undocumented and may change shape without notice. Balance endpoints for DeepSeek, OpenRouter, Moonshot, and xAI are documented.
-- `pi-usage` is read-only: it never writes credentials or triggers OAuth refreshes, so Kimi Code and Grok CLI tokens go stale until their owning CLI renews them.
+- Documented endpoints (Tier 1) cover OpenCode Go, Xiaomi MiMo, Radius, Vercel AI Gateway, DeepSeek, OpenRouter, Moonshot, and xAI Management API. Undocumented subscription endpoints (Tier 2: Google AI Ultra, Codex, Claude, Antigravity, Copilot, SuperGrok, Z.AI, Kimi Code, MiniMax Token Plan) are best-effort and may change shape without notice.
+- `pi-usage` is read-only: it never writes credentials or sends paid prompts. Standalone CLI logins (Claude Code, Grok CLI) and 7-day Google AI Ultra OAuth sign-ins go stale until their owning CLI or Pi `/login` renews them.
+- Some Pi providers expose no read-only quota or balance API for their inference credentials and are intentionally not guessed: `openai` (Sign in with ChatGPT and API keys), `anthropic` API keys, `google` API keys and `google-vertex`, `qwen-token-plan*` (requires browser cookies), `meta` (key endpoint mints a new key instead of reading), and inference-only cloud/API providers.
 - For `speed`, reasoning tokens that a provider counts in `usage.output` without streaming text deltas inflate the final tokens-per-second figure.
 
 ## Develop
 
 See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md) in the repository root.
+
+### Verify live routes and handle endpoint drift
+
+Default tests (`npm test`) run completely offline with stubbed credentials and blocked network access. To verify one route against a live account you own, run the opt-in check script explicitly from the repository root:
+
+```sh
+# Explicit environment variable (never auto-discovers personal logins)
+TEST_TOKEN=... npm run usage:live-check -- --route google-ai-ultra --token-env TEST_TOKEN
+
+# Or explicitly opt in to read only that single route from Pi's auth.json
+npm run usage:live-check -- --route google-ai-ultra --use-pi-auth
+
+# Local CLI routes require explicit --use-cli
+npm run usage:live-check -- --route antigravity --use-cli
+```
+
+The command sends bounded HTTPS requests without following redirects, fails if HTTP 200 returns no meaningful quota or balance data, skips when credentials are absent, and prints only a sanitized report (`date`, `piVersion`, `route`, `provider`, `outcome`, `requests`, `summary`). Never paste raw tokens, account IDs, emails, headers, or response bodies into issues or commit messages.
+
+When an upstream schema drifts (or the weekly `Usage Provider Drift` workflow opens a `usage-drift` issue):
+
+1. Compare the live check summary with the provider's web dashboard or official CLI.
+2. Record only the date, Pi version, route, and observed schema difference.
+3. Update the minimal sanitized fixture (with `source`, `version`, and `date`) in `packages/usage/tests/fixtures.ts`, update the parser/provider adapter (and `KNOWN_PI_PROVIDERS` / `KNOWN_PI_OAUTH_PROVIDERS` in `scripts/check-usage-drift.ts` if Pi changed its built-in catalog), and run `npm run check && npm test`.
+
+To run the unauthenticated upstream drift check locally (checks the latest `@earendil-works/pi-ai` catalog, Radius OpenAPI schema, and public endpoint liveness without credentials):
+
+```sh
+npm run check:usage-drift
+```

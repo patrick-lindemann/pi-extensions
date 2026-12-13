@@ -7,7 +7,7 @@ import {
   readRecord,
   type WindowSpec,
 } from "../usage.ts";
-import { fetchJson, type ProviderContext, readModelToken, UsageProvider } from "./provider.ts";
+import { fetchJson, type ProviderContext, readModelToken, resolveModelAccountKey, UsageProvider } from "./provider.ts";
 
 const keyLimit: WindowSpec = { id: "key", label: "Key limit", short: "Key", status: true };
 const resetLabels: Record<string, string> = {
@@ -21,6 +21,10 @@ export class OpenRouterProvider extends UsageProvider {
   readonly id = "openrouter";
   readonly name = "OpenRouter";
   readonly windows = [keyLimit];
+
+  async resolveAccountKey(ctx: ProviderContext): Promise<string | null | undefined> {
+    return await resolveModelAccountKey(ctx);
+  }
 
   async fetchUsage(ctx: ProviderContext) {
     const token = await readModelToken(ctx);

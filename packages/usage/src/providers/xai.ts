@@ -1,16 +1,54 @@
 import { createSnapshot, readCount, readRecord } from "../usage.ts";
-import { fetchJson, UsageProvider } from "./provider.ts";
+import { fetchGrokBilling, grokBillingHeaders, grokCreditsWindow } from "./grok.ts";
+import {
+  fetchJson,
+  hashAccount,
+  type ProviderContext,
+  readJwtAccount,
+  readModelAuth,
+  UsageProvider,
+} from "./provider.ts";
 
 /**
- * xAI API prepaid balance. The xAI inference key cannot read billing, so this provider needs a Management API key in
- * `XAI_MANAGEMENT_API_KEY` and the team ID in `XAI_TEAM_ID`.
+ * xAI usage across both Pi routes:
+ * - Pi `/login xai` OAuth (SuperGrok / X Premium) reads subscription credits from `cli-chat-proxy.grok.com/v1/billing`.
+ * - API-key mode reads prepaid team credits via `XAI_MANAGEMENT_API_KEY` and `XAI_TEAM_ID` (inference keys cannot read
+ *   billing and are never sent to billing endpoints).
  */
 export class XaiProvider extends UsageProvider {
   readonly id = "xai";
-  readonly name = "xAI API";
-  readonly windows = [];
+  readonly name = "xAI";
+  readonly windows = [grokCreditsWindow];
 
-  async fetchUsage() {
+  matches(providerId: string): boolean {
+    return providerId === "xai" || providerId.startsWith("xai-");
+  }
+
+  async resolveAccountKey(ctx: ProviderContext): Promise<string | null | undefined> {
+    if (ctx.model && ctx.modelRegistry.isUsingOAuth?.(ctx.model)) {
+      try {
+        const auth = await readModelAuth(ctx);
+        if (!auth) {
+          return null;
+        }
+        return hashAccount(`xai-oauth:${readJwtAccount(auth.token) ?? auth.token}`);
+      } catch {
+        return undefined;
+      }
+    }
+    const key = process.env.XAI_MANAGEMENT_API_KEY;
+    const team = process.env.XAI_TEAM_ID;
+    return key && team ? hashAccount(`xai-mgmt:${team}:${key}`) : null;
+  }
+
+  async fetchUsage(ctx: ProviderContext, endpoints?: readonly string[]) {
+    if (ctx.model && ctx.modelRegistry.isUsingOAuth?.(ctx.model)) {
+      const auth = await readModelAuth(ctx);
+      if (!auth) {
+        return undefined;
+      }
+      return await fetchGrokBilling({ ...grokBillingHeaders, Authorization: `Bearer ${auth.token}` }, endpoints);
+    }
     const key = process.env.XAI_MANAGEMENT_API_KEY;
     const team = process.env.XAI_TEAM_ID;
     if (!key || !team) {

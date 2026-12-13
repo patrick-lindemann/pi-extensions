@@ -1,7 +1,9 @@
 import {
+  clampPercent,
   commonWindows,
   createSnapshot,
   createWindow,
+  type Detail,
   findWindow,
   readCount,
   readEpoch,
@@ -12,31 +14,58 @@ import {
   type UsageWindow,
   type WindowSpec,
 } from "../usage.ts";
-import { type Authorization, HttpUsageProvider, type ProviderContext, readModelToken } from "./provider.ts";
+import {
+  type Authorization,
+  HttpUsageProvider,
+  hashAccount,
+  type ProviderContext,
+  readJwtAccount,
+  readModelAuth,
+} from "./provider.ts";
+
+const spendLimit: WindowSpec = { id: "spend", label: "Workspace spend limit", short: "WS", status: true };
 
 /** ChatGPT subscription quota for Codex. */
 export class CodexProvider extends HttpUsageProvider {
   readonly id = "openai-codex";
   readonly name = "Codex";
   readonly endpoints = ["https://chatgpt.com/backend-api/wham/usage"];
-  readonly windows = [showInStatus(commonWindows.fiveHour), commonWindows.weekly];
+  readonly windows = [showInStatus(commonWindows.fiveHour), commonWindows.weekly, spendLimit];
 
   matches(providerId: string): boolean {
-    return /^openai-codex(?:-\d+)?$/u.test(providerId);
+    return providerId === "openai-codex" || providerId.startsWith("openai-codex-");
+  }
+
+  async resolveAccountKey(ctx: ProviderContext): Promise<string | null | undefined> {
+    try {
+      const auth = await readModelAuth(ctx);
+      if (!auth || auth.isOAuth === false || _isOpenAiApiKey(auth.token)) {
+        return null;
+      }
+      return hashAccount(`openai-codex:${_readAccount(auth.token) ?? readJwtAccount(auth.token) ?? auth.token}`);
+    } catch {
+      return undefined;
+    }
   }
 
   protected async authorize(ctx: ProviderContext): Promise<Authorization | undefined> {
-    const token = await readModelToken(ctx);
-    if (!token) {
+    const auth = await readModelAuth(ctx);
+    if (!auth || auth.isOAuth === false || _isOpenAiApiKey(auth.token)) {
       return undefined;
     }
-    const account = _readAccount(token);
-    return { headers: { Authorization: `Bearer ${token}`, ...(account ? { "chatgpt-account-id": account } : {}) } };
+    const account = _readAccount(auth.token);
+    return {
+      headers: { Authorization: `Bearer ${auth.token}`, ...(account ? { "chatgpt-account-id": account } : {}) },
+    };
   }
 
   protected parse(payload: unknown) {
     const source = readRecord(payload);
     const windows = _readRateLimit(source?.rate_limit);
+    const spend = _readSpendControl(source?.spend_control);
+    if (spend) {
+      windows.push(spend);
+    }
     // Model-specific limits appear in `/usage` under the model's name and never in the status entry.
     for (const limit of Array.isArray(source?.additional_rate_limits) ? source.additional_rate_limits : []) {
       const item = readRecord(limit);
@@ -48,7 +77,9 @@ export class CodexProvider extends HttpUsageProvider {
       credits?.has_credits === true && credits.unlimited !== true && balance !== undefined
         ? [{ label: "Credits", amount: balance, currency: "credits" }]
         : [];
-    return createSnapshot(windows, balances, readString(source?.plan_type));
+    const details: Detail[] =
+      windows.length === 0 && credits?.unlimited === true ? [{ label: "Credits", value: "Unlimited" }] : [];
+    return createSnapshot(windows, balances, readString(source?.plan_type), details);
   }
 }
 
@@ -69,9 +100,39 @@ function _readRateLimit(value: unknown, group?: string): UsageWindow[] {
       label: `${Math.round(seconds / 3_600)}-hour limit`,
       short: `${Math.round(seconds / 3_600)}h`,
     };
-    windows.push(createWindow(spec, usedPercent, normalizedReset, { group, status: !group }));
+    windows.push(createWindow(spec, clampPercent(usedPercent), normalizedReset, { group, status: !group }));
   }
   return windows;
+}
+
+/** Reads workspace credit spend limits reported by credit-billed Business and Enterprise seats. */
+function _readSpendControl(value: unknown): UsageWindow | undefined {
+  const control = readRecord(value);
+  const individual = readRecord(control?.individual_limit);
+  if (!individual) {
+    return undefined;
+  }
+  const directPercent = readNumber(individual.used_percent);
+  const limit = readCount(individual.limit);
+  const used = readCount(individual.used);
+  const remaining = readCount(individual.remaining);
+  let usedPercent = directPercent;
+  if (usedPercent === undefined && limit !== undefined && limit > 0) {
+    const spent = used ?? (remaining !== undefined ? limit - remaining : undefined);
+    if (spent !== undefined) {
+      usedPercent = (spent / limit) * 100;
+    }
+  }
+  if (usedPercent === undefined && control?.reached === true) {
+    usedPercent = 100;
+  }
+  if (usedPercent === undefined) {
+    return undefined;
+  }
+  const resetAfter = readNumber(individual.reset_after_seconds);
+  const resetAt =
+    readEpoch(individual.reset_at) ?? (resetAfter !== undefined ? Date.now() + resetAfter * 1000 : undefined);
+  return createWindow(spendLimit, clampPercent(usedPercent), resetAt);
 }
 
 function _readAccount(token: string): string | undefined {
@@ -82,4 +143,8 @@ function _readAccount(token: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function _isOpenAiApiKey(token: string): boolean {
+  return token.startsWith("sk-");
 }

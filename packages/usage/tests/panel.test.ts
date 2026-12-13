@@ -86,3 +86,66 @@ test("renderTabs labels duplicate provider names with their providerId", () => {
   assert.match(bar, / Claude /);
   assert.doesNotMatch(bar, /Claude \(claude-code\)/);
 });
+
+test("renders detail rows, unlimited-only snapshots without bars, and stale refresh errors", () => {
+  const ultraLines = renderEntry(
+    {
+      name: "Google AI Ultra",
+      providerId: "google-ai-ultra",
+      snapshot: {
+        fetchedAt: Date.UTC(2026, 11, 12, 12, 0, 0),
+        windows: [{ id: "monthly", label: "Monthly quota", usedPercent: 14.5 }],
+        balances: [],
+        details: [
+          { label: "Usage share (gemini-4-hydrogen)", value: "62.5%" },
+          { label: "Usage share (gemini-4-neon)", value: "37.5%" },
+        ],
+      },
+      error: "Rate-limited (HTTP 429)",
+    },
+    theme,
+    80,
+  );
+  assert.ok(ultraLines.some((line) => line.includes("15% used")));
+  assert.ok(ultraLines.includes("Usage share (gemini-4-hydrogen): 62.5%"));
+  assert.ok(ultraLines.includes("Usage share (gemini-4-neon): 37.5%"));
+  assert.ok(ultraLines.some((line) => line.includes("<warning>Refresh failed: Rate-limited (HTTP 429)")));
+
+  // While a refresh is actively running, show refreshing instead of the old error line.
+  const refreshingLines = renderEntry(
+    {
+      name: "Google AI Ultra",
+      providerId: "google-ai-ultra",
+      loading: true,
+      error: "Rate-limited (HTTP 429)",
+      snapshot: {
+        fetchedAt: Date.UTC(2026, 11, 12, 12, 0, 0),
+        windows: [{ id: "monthly", label: "Monthly quota", usedPercent: 14.5 }],
+        balances: [],
+      },
+    },
+    theme,
+    80,
+  );
+  assert.ok(refreshingLines.some((line) => line.includes("refreshing…")));
+  assert.ok(!refreshingLines.some((line) => line.includes("Refresh failed:")));
+
+  // Unlimited Copilot plans render their detail line with no progress bar or 0% fallback.
+  const unlimitedLines = renderEntry(
+    {
+      name: "GitHub Copilot",
+      providerId: "github-copilot",
+      snapshot: {
+        fetchedAt: Date.UTC(2026, 11, 12, 12, 0, 0),
+        plan: "enterprise",
+        windows: [],
+        balances: [],
+        details: [{ label: "Quota", value: "Unlimited" }],
+      },
+    },
+    theme,
+    80,
+  );
+  assert.ok(unlimitedLines.includes("Quota: Unlimited"));
+  assert.ok(!unlimitedLines.some((line) => line.includes("% used")));
+});

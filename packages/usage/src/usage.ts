@@ -48,11 +48,19 @@ export interface Balance {
   currency: string;
 }
 
+/** A read-only status or breakdown line shown only in `/usage`. */
+export interface Detail {
+  label: string;
+  value: string;
+}
+
 /** The usage of one provider at one time. */
 export interface Snapshot {
   fetchedAt: number;
   windows: UsageWindow[];
   balances: Balance[];
+  /** Extra read-only lines shown only in `/usage`, such as unlimited status or model usage shares. */
+  details?: Detail[];
   /** Subscription or plan name, if the provider reports it. */
   plan?: string;
 }
@@ -82,14 +90,30 @@ export function createWindow(
 }
 
 /**
- * Creates a snapshot from the windows and balances that a provider reported.
+ * Creates a snapshot from the windows, balances and details that a provider reported.
  * @param windows Parsed quota windows.
  * @param balances Parsed account balances.
  * @param plan Subscription name, if known.
- * @returns The snapshot, or undefined when it holds neither windows nor balances.
+ * @param details Extra read-only lines shown only in `/usage`.
+ * @returns The snapshot, or undefined when it holds no windows, balances or details.
  */
-export function createSnapshot(windows: UsageWindow[], balances: Balance[] = [], plan?: string): Snapshot | undefined {
-  return windows.length || balances.length ? { fetchedAt: Date.now(), windows, balances, plan } : undefined;
+export function createSnapshot(
+  windows: UsageWindow[],
+  balances: Balance[] = [],
+  plan?: string,
+  details?: Detail[],
+): Snapshot | undefined {
+  const hasDetails = Boolean(details?.length);
+  if (!windows.length && !balances.length && !hasDetails) {
+    return undefined;
+  }
+  return {
+    fetchedAt: Date.now(),
+    windows,
+    balances,
+    ...(hasDetails ? { details } : {}),
+    plan,
+  };
 }
 
 /**
