@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Show model display names, a compact context percentage, or used or remaining context tokens.
+- Wrap extension statuses across a limited number of rows with `items["status:*"].maxLines`.
+
+### Changed
+
+- Added five example layouts with previews and a setup guide for subscription limits.
+
 ## [0.2.1] - 2026-12-11
 
 ### Fixed

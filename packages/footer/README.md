@@ -1,23 +1,15 @@
-# pi-footer
+# pi-footer: customize Pi's status line
 
 [![npm](https://img.shields.io/npm/v/%40patrick-lindemann%2Fpi-footer)](https://www.npmjs.com/package/@patrick-lindemann/pi-footer)
-[![Pi](https://img.shields.io/badge/pi-1.8%2B-blue)](https://pi.dev)
+[![Pi](https://img.shields.io/badge/pi-1.0%2B-blue)](https://pi.dev)
 [![License](https://img.shields.io/npm/l/%40patrick-lindemann%2Fpi-footer)](https://github.com/patrick-lindemann/pi-extensions/blob/main/LICENSE)
 [![CI](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml/badge.svg)](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml)
 
-Arrange [Pi](https://pi.dev)'s footer across custom lines and columns. `pi-footer` lets you place every built-in stat, static separator, and extension status entry where you want it, with per-item formats, colors, separators, and narrow-terminal priorities.
+Put the branch on the left and the model on the right, or give subscription limits their own row. You can decide what disappears first when you split the terminal.
 
-![Screenshot](docs/screenshot.png)
+![Five Pi footer layouts for a narrow terminal, quotas, session titles, API cost and model routing](https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/footer/docs/demo.gif)
 
-## Features
-
-- Multi-line, multi-column footer layout with justified column alignment and automatic hiding of empty items, columns, and lines.
-- All 17 built-in Pi footer items (`cwd`, `branch`, `sessionName`, token counters, `cost`, `context`, `model`, `thinking`, `route`, and more).
-- Explicit placement for any extension status entry via `status:<key>` (such as `status:pi-usage.quota` and `status:pi-usage.tps`), plus `status:*` for everything else and `excludeStatuses` to hide entries you do not want.
-- Static text items (`text:<text>`) for dividers and labels.
-- Per-item formatting (`{value}` templates), colors (Pi theme tokens, CSS color names, `#rgb`/`#rrggbb` hex, or `"none"`), separators, decimal precision, `cwd` path styles, and drop priorities for narrow terminals.
-- Configurable context usage thresholds (`contextColors`) for `context` and `auto`.
-- Matches Pi's default footer when no config file exists.
+[Compare the layouts and copy the JSON](https://github.com/patrick-lindemann/pi-extensions/tree/main/examples/footer). The quota comes from [pi-usage](https://www.npmjs.com/package/@patrick-lindemann/pi-usage). Without a config file, the extension follows [Pi](https://pi.dev)'s default layout.
 
 ## Install
 
@@ -36,6 +28,17 @@ Only one extension can replace Pi's footer at a time. Remove other footer extens
 ## Configuration
 
 Create `~/.pi/agent/footer.json` (or `$PI_CODING_AGENT_DIR/footer.json`). All keys are optional, and a `$schema` key is allowed. Changes take effect on the next session start, or immediately after `/reload`. Invalid settings are skipped and reported in a startup warning.
+
+For a single row with room below it for extension messages, start with:
+
+```json
+{
+  "lines": [[["cwd", "branch"], ["model"]], [["status:*"]]],
+  "items": { "cwd": { "style": "name" }, "branch": { "priority": 0 } }
+}
+```
+
+The branch disappears first if the row gets too wide. An empty `status:*` takes up no space.
 
 <details>
 <summary>Full config example</summary>
@@ -186,10 +189,28 @@ Each key in `items` configures that item wherever it appears in `lines`. User fi
 | `separator` | Any item | Text inserted before the item when another item precedes it in the same column. |
 | `priority` | Any item | Drop order on narrow terminals; lower numbers disappear first. Built-in `provider` defaults to `0`. |
 | `style` | `cwd` | Path format: `"home"` (`~/work/project`, default), `"full"`, or `"name"` (`project`). |
+| `style` | `model` | `"id"` (default) or `"name"` for the model's display name, falling back to the ID. |
+| `style` | `context` | `"percent"` (default, `25.0%/200k`), `"compact"` (`25.0%`), `"tokens"` (`50k/200k`) or `"remaining"` (`150k left`). Unknown counts show `?`. |
+| `maxLines` | `status:*` | Set to `2` or more to wrap a single column of status items containing `status:*`. Default `1` clips as before. |
 | `decimals` | `cost`, `cacheHit`, `context` | Whole number of decimal places from `0` to `100` (`3` for `cost`, `1` for `cacheHit` and `context`). |
 | `alwaysShow` | `provider` | `true` shows the provider even when Pi has only one configured provider. |
 
 Status entries (`status:<key>` and `status:*`) preserve the colors set by their extension by default (`"none"`). Setting another `color` strips their ANSI codes and applies the configured color. A style on `"status:*"` acts as a fallback for any status entry without its own entry in `items`.
+
+For example, to keep a short model name and the remaining context above up to two rows of extension messages:
+
+```json
+{
+  "lines": [[["model"], ["context"]], [["status:*"]]],
+  "items": {
+    "model": { "style": "name" },
+    "context": { "style": "remaining" },
+    "status:*": { "maxLines": 2 }
+  }
+}
+```
+
+Pi keeps each status together if it fits on a row. A longer status wraps within the available width. Wrapping takes precedence over dropping statuses by priority. Mixed or multi-column rows keep their usual layout.
 
 ### Context threshold colors (`contextColors`)
 
@@ -209,6 +230,6 @@ Every color field accepts a Pi theme color name, a CSS color name, a 3- or 6-dig
 - The default layout differs from Pi's built-in footer in two minor details: empty status entries are omitted rather than leaving a blank space or empty line, and the `...` truncation marker on an overflowing first column is rendered in `dim` rather than uncolored.
 - Extensions control only the footer. Widgets above and below the editor, the editor itself, and the terminal title remain managed by Pi and the extensions that set them.
 
-## Develop
+## Development
 
-See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md) in the repository root.
+See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md).

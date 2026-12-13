@@ -9,7 +9,11 @@ export const statusPrefix = "status:";
 /** Item names that start with this prefix show the text after it. */
 export const textPrefix = "text:";
 
-const cwdStyles: readonly CwdStyle[] = ["home", "full", "name"];
+const itemStyles: Partial<Record<string, readonly NonNullable<ItemStyle["style"]>[]>> = {
+  cwd: ["home", "full", "name"],
+  model: ["id", "name"],
+  context: ["percent", "tokens", "remaining", "compact"],
+};
 const decimalsItems: readonly string[] = ["cost", "cacheHit", "context"];
 const maxDecimals = 100;
 
@@ -23,8 +27,9 @@ export interface ItemStyle {
   separator?: string;
   /** Items with a priority disappear on a narrow terminal, lowest first. Items without one stay. */
   priority?: number;
-  /** Only for `cwd`. */
-  style?: CwdStyle;
+  style?: CwdStyle | "id" | "percent" | "tokens" | "remaining" | "compact";
+  /** Limit on rows for a standalone extension status line. */
+  maxLines?: number;
   /** Digits after the decimal point. Only for `cost`, `cacheHit` and `context`. */
   decimals?: number;
   /** Only for `provider`: show it although pi knows a single provider. */
@@ -254,7 +259,7 @@ function _readItems(value: unknown, isColor: ColorCheck, warnings: string[]): Re
     }
     _warnUnknown(
       style,
-      ["format", "color", "separator", "priority", "style", "decimals", "alwaysShow"],
+      ["format", "color", "separator", "priority", "style", "decimals", "alwaysShow", "maxLines"],
       where,
       warnings,
     );
@@ -278,10 +283,26 @@ function _readItems(value: unknown, isColor: ColorCheck, warnings: string[]): Re
       }
     }
     if (style.style !== undefined) {
-      if (name === "cwd" && cwdStyles.includes(style.style as CwdStyle)) {
-        result.style = style.style as CwdStyle;
+      const options = itemStyles[name];
+      const choice = options?.find((value) => value === style.style);
+      if (choice) {
+        result.style = choice;
       } else {
-        warnings.push(`${where}.style is only for cwd, with one of ${cwdStyles.join(", ")}. It is skipped.`);
+        warnings.push(
+          `${where}.style ${options ? `must be one of ${options.join(", ")}` : "is not supported"}. It is skipped.`,
+        );
+      }
+    }
+    if (style.maxLines !== undefined) {
+      if (
+        name === "status:*" &&
+        typeof style.maxLines === "number" &&
+        Number.isSafeInteger(style.maxLines) &&
+        style.maxLines > 0
+      ) {
+        result.maxLines = style.maxLines;
+      } else {
+        warnings.push(`${where}.maxLines must be a positive whole number on status:*. It is skipped.`);
       }
     }
     if (style.decimals !== undefined) {
