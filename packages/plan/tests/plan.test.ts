@@ -311,6 +311,23 @@ test("extension registers default ctrl+shift+m shortcut and respects shortcuts.t
   }
 });
 
+test("/mode status reports effective Bash restrictions without changing the branch", async (t) => {
+  const run = setupExtension({ config: { sandbox: { allowNetwork: false } }, sandbox: "bwrap" });
+  t.after(run.cleanup);
+  await run.emit("session_start");
+  const mode = run.commands.get("mode");
+  assert.ok(mode);
+  await mode.handler("status", run.ctx);
+  assert.match(run.notify.mock.calls.at(-1)?.arguments[0], /Mode: build/);
+  await mode.handler("plan", run.ctx);
+  await mode.handler("status", run.ctx);
+  assert.match(
+    run.notify.mock.calls.at(-1)?.arguments[0],
+    /Mode: plan.*Writable.*bubblewrap.*outbound blocked.*Subagents/s,
+  );
+  assert.equal(run.appendEntry.mock.callCount(), 1);
+});
+
 test("toggling and explicit /mode args update footer, system prompt, and persist mode across resume and tree switch", async () => {
   const run = setupExtension();
   try {

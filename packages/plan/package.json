@@ -1,7 +1,7 @@
 {
   "name": "@patrick-lindemann/pi-plan",
   "version": "0.3.1",
-  "description": "Plan mode for Pi: toggle between build and read-only plan mode with /mode or a shortcut, enforced by macOS sandbox-exec and Linux bubblewrap",
+  "description": "Read-only plan mode for Pi. Use /mode to switch between planning and editing. Sandbox shell writes with sandbox-exec on macOS or bubblewrap on Linux.",
   "license": "MIT",
   "author": "Patrick Lindemann <45126533+patrick-lindemann@users.noreply.github.com>",
   "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/plan#readme",
@@ -25,11 +25,11 @@
     "pi-package",
     "pi",
     "pi-extension",
-    "extension",
+    "pi-coding-agent",
     "plan",
     "plan-mode",
     "build-mode",
-    "mode",
+    "planning-mode",
     "read-only",
     "sandbox",
     "sandbox-exec",
@@ -44,7 +44,8 @@
   "pi": {
     "extensions": [
       "./src/index.ts"
-    ]
+    ],
+    "image": "https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/plan/docs/demo.gif"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.0.0",

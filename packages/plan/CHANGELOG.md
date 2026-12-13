@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- `/mode status` reports the current mode and its restrictions without toggling it.
+- Added a demo of `/mode plan` and `/mode build` and an example for starting Pi in plan mode.
+
 ## [0.3.1] - 2026-12-12
 
 ### Fixed

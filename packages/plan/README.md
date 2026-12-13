@@ -1,26 +1,29 @@
-# pi-plan
+# pi-plan: read-only plan mode for Pi
 
 [![npm](https://img.shields.io/npm/v/%40patrick-lindemann%2Fpi-plan)](https://www.npmjs.com/package/@patrick-lindemann/pi-plan)
-[![Pi](https://img.shields.io/badge/pi-1.8%2B-blue)](https://pi.dev)
+[![Pi](https://img.shields.io/badge/pi-1.0%2B-blue)](https://pi.dev)
 [![License](https://img.shields.io/npm/l/%40patrick-lindemann%2Fpi-plan)](https://github.com/patrick-lindemann/pi-extensions/blob/main/LICENSE)
 [![CI](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml/badge.svg)](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml)
 
-Plan mode for [Pi](https://pi.dev). Switch between `build` mode (full access) and `plan` mode (exploration without permission prompts), backed by an OS sandbox that blocks writes outside scratch directories. Reads and network access stay open.
+Ask [Pi](https://pi.dev) to investigate a change before it edits the project. Run `/mode plan` to restrict writes to scratch directories. When you've reviewed the proposal, run `/mode build` to allow edits again.
 
-## Features
+```sh
+pi install npm:@patrick-lindemann/pi-plan
+pi --plan
+```
 
-- Switches between `plan` and `build` modes with `/mode`, `ctrl+shift+m`, or `--plan` at startup.
-- Stores the active mode on the session branch, so resuming a session or switching branches with `/tree` keeps its mode.
-- Blocks `write` and `edit` outside allowed scratch directories and tells the model to propose changes instead.
-- Runs `bash` commands in an OS write sandbox (`sandbox-exec` on macOS, `bwrap` on Linux) with optional outbound network blocking.
-- Supports custom blocked tools, blocked bash substrings, custom plan-mode instructions, and footer formatting.
-- Registers a `mode` status entry through Pi's status API, so it works alongside footer extensions.
+![Switching between plan and build with /mode changes the indicator in the footer.](https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/plan/docs/demo.gif)
+
+Plan mode leaves reads and network access open by default. It doesn't cover your own `!` commands or sessions started by subagents. Check the [sandbox limits](#limits) before relying on it.
 
 ## Usage
 
 - `/mode` or `ctrl+shift+m` toggles between `plan` and `build`.
 - `/mode plan` enters `plan` mode; `/mode build` enters `build` mode.
+- `/mode status` shows the current mode without changing it. In plan mode it also lists writable directories, Bash availability, sandbox and network rules, and blocked tools.
 - `--plan` starts Pi in `plan` mode.
+
+For explicit `/plan` and `/build` shortcuts, [add two aliases](https://github.com/patrick-lindemann/pi-extensions/blob/main/examples/shortcuts.md#shortcuts-for-other-extensions) with `pi-command-aliases`. They select a mode rather than toggling it.
 
 In print mode, put `--plan` after the prompt so Pi does not treat the prompt as the flag value:
 
@@ -28,7 +31,7 @@ In print mode, put `--plan` after the prompt so Pi does not treat the prompt as 
 pi -p "Propose a refactor for src/index.ts" --plan
 ```
 
-The current mode appears on Pi's status line under the `mode` status key (`▶ build` or `⏸ plan` by default).
+Pi remembers the mode on each session branch, including when you resume or switch branches with `/tree`. Look for `▶ build` or `⏸ plan` in the footer. With [pi-footer](https://www.npmjs.com/package/@patrick-lindemann/pi-footer), place `status:mode` or `status:*` in your layout to keep it visible.
 
 ## How plan mode works
 
@@ -43,16 +46,12 @@ In `plan` mode, the agent can read files, run bash commands, and run scripts. It
 
 If you use an explicit `--tools` allowlist, include both `bash` and `plan_bash` to let Pi switch between them. Plan mode never falls back to unsandboxed `bash` when `plan_bash` is unavailable.
 
-## Install
+## Try it for one session
+
+To start in plan mode without installing the extension or loading other extensions:
 
 ```sh
-pi install npm:@patrick-lindemann/pi-plan
-```
-
-To try it for one session without other extensions:
-
-```sh
-pi --no-extensions -e npm:@patrick-lindemann/pi-plan
+pi --no-extensions -e npm:@patrick-lindemann/pi-plan --plan
 ```
 
 ## Configuration
@@ -136,6 +135,6 @@ Set `display` to `false` to hide the status entry in both modes, or configure `d
 - Commands you run yourself with `!` are not sandboxed.
 - Subagents start their own sessions and do not inherit plan mode.
 
-## Develop
+## Development
 
-See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md) in the repository root.
+See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md).
