@@ -2,7 +2,7 @@
   "name": "@patrick-lindemann/pi-command-aliases",
   "version": "0.3.1",
   "description": "Slash command aliases for Pi. Map /clear to /new or /exit to /quit. Create shortcuts for built-in commands and extension commands, with optional arguments.",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "author": "Patrick Lindemann <45126533+patrick-lindemann@users.noreply.github.com>",
   "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/command-aliases#readme",
   "bugs": {
