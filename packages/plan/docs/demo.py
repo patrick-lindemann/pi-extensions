@@ -1,4 +1,4 @@
-title = "Switch between plan and build modes"
+title = "Plan changes in read-only mode"
 
 
 def record(pi):

@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-title = "Switch the strong alias from Sonnet to Codex"
+title = "Use the same model aliases across providers"
 config = json.loads(
     (Path(__file__).parents[1] / "examples/model-aliases.json").read_text()
 )
@@ -16,4 +16,4 @@ def record(pi):
     pi.press("Enter", 2.68)
     pi.expect("strong: openai-codex/")
     pi.expect("fast: anthropic/claude-haiku")
-    return pi.frames(history=4, suggestions=1)
+    return pi.frames(history=5, suggestions=1)

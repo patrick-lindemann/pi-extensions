@@ -1,4 +1,4 @@
-title = "Press Esc to edit a sent prompt"
+title = "Cancel a request and edit your prompt"
 replies = {"Draft a migration": None}
 
 
@@ -19,5 +19,5 @@ def record(pi):
         for screen in pi.shots
         for line in screen
     )
-    # Keep the submitted prompt, without Pi's two blank padding rows.
-    return pi.frames(history=3, trim=(1, 1))
+    # The prompt occupies three shaded rows. Keep a plain row before the editor.
+    return pi.frames(history=4)

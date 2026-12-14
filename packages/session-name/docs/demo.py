@@ -1,4 +1,4 @@
-title = "Name a session from the first prompt"
+title = "Automatically name sessions from your first prompt"
 replies = {
     "title only": (0.6, "Fix duplicate receipts", False),
     "order 421": (
@@ -14,10 +14,9 @@ def record(pi):
     # Start on the submitted prompt, after Pi has cleared the input field.
     pi.read(0.24)
     pi.expect("Working")
-    pi.keys[0] = "Enter"
     pi.wait(3.4)
     pi.expect("~/shop • Fix duplicate receipts")
     pi.expect("order already has one.")
     pi.type("Can you reproduce it?")
     pi.wait(1.48)
-    return pi.frames(history=8)
+    return pi.frames(history=9)

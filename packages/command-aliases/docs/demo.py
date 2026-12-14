@@ -1,4 +1,4 @@
-title = "Run /thinking high with /th"
+title = "Create shortcuts for slash commands"
 
 
 def record(pi):
@@ -14,4 +14,4 @@ def record(pi):
     pi.wait(0.8)
     pi.press("Enter", 2.08)
     pi.expect("Thinking level: high")
-    return pi.frames(history=3, trim=(1, 0), suggestions=2)
+    return pi.frames(history=4, suggestions=2)

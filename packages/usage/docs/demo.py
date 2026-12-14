@@ -17,7 +17,7 @@ replies = {
 
 def record(pi):
     screens = fixture(pi.package, "panel.mjs")
-    height = max(map(len, screens))
+    height = max(map(len, screens)) + 1
     panels, bounds = [], []
     for screen in screens:
         # Align the keyboard hints even when a provider has fewer quota windows.
@@ -28,10 +28,9 @@ def record(pi):
 
     frames = []
     for i, panel in enumerate(panels):
-        frames.extend([panel] * [56, 56, 59, 76, 52][i])
+        frames.extend([panel] * [37, 37, 38, 50, 33][i])
         if i == len(panels) - 1:
             break
-        pi.keys[len(frames)] = "Tab"
         start, end = bounds[i], bounds[i + 1]
         tabs = ansi([screens[i][0]])[0]
         for tick in range(1, 7):
@@ -50,11 +49,9 @@ def record(pi):
         "Why did order 421 get two receipts after a retry?", "order already has one."
     )
     pi.setup("How would you test that?", "another receipt.")
-    pi.keys[len(frames)] = "Esc"
-    pi.wait(0.32)
+    pi.wait(1.0)
     pi.type("/usage")
-    pi.wait(0.4)
+    pi.wait(0.9)
     frames.extend(pi.frames(history=height - 6, suggestions=1))
-    pi.keys[len(frames)] = "Enter"
-    frames.extend([panels[0]] * 14)
+    frames.extend([panels[0]] * 11)
     return frames

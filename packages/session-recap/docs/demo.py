@@ -25,4 +25,4 @@ def record(pi):
     pi.expect("Recap: Retries send a second receipt.")
     pi.type("Write that test.")
     pi.wait(1.32)
-    return pi.frames(history=6, widget=2, suggestions=1)
+    return pi.frames(history=7, widget=2, suggestions=1)

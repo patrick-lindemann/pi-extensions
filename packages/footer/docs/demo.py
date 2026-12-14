@@ -4,7 +4,7 @@ from textwrap import fill
 from frames import BG, ROW, WIDTH, ansi, ease, fixture, render
 from PIL import Image
 
-title = "Customize the footer in footer.json"
+title = "Customize what your footer shows and where"
 
 
 def record(pi):

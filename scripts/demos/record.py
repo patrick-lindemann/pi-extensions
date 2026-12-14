@@ -127,7 +127,6 @@ class Recording:
         self.screen = pyte.Screen(COLS, 32)
         self.stream = pyte.Stream(self.screen)
         self.random = random.Random(package.name)
-        self.keys = {}
         self.shots = []
         self.read(3)
         self.expect("~/shop")
@@ -172,7 +171,6 @@ class Recording:
             )
 
     def press(self, key, seconds):
-        self.keys[len(self.shots)] = key
         self.child.send({"Enter": "\r", "Tab": "\t", "Esc": "\x1b"}[key])
         self.wait(seconds)
 
@@ -203,7 +201,7 @@ def record(package, server):
             frames = scene["record"](pi)
         finally:
             child.close(force=True)
-    save(script.with_suffix(".gif"), scene["title"], frames, pi.keys)
+    save(script.with_suffix(".gif"), scene["title"], frames)
 
 
 if __name__ == "__main__":

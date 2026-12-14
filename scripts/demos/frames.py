@@ -11,6 +11,7 @@ from PIL import GifImagePlugin, Image, ImageChops, ImageDraw, ImageFont
 
 COLS, FPS = 72, 25
 PAD, CELL, ROW = 32, 15, 33
+VERTICAL_PAD = 40
 WIDTH = COLS * CELL + 2 * PAD
 BG, HEADER, TEXT, MUTED = "#10161f", "#1a2636", "#eaf2ff", "#acbdd0"
 COLORS = {
@@ -108,10 +109,9 @@ def render(lines):
     return image
 
 
-def terminal(shots, history=0, suggestions=0, footer=2, widget=0, trim=(0, 0)):
-    """Keep the typing baseline fixed as Pi opens and closes its completion menu."""
+def terminal(shots, history=0, suggestions=0, footer=2, widget=0):
+    """Keep Pi's message padding and reserve room for the completion menu."""
     frames = []
-    first, end = trim[0], history - trim[1]
     last = None
     cursor = None
     for tick, screen in enumerate(shots):
@@ -142,29 +142,30 @@ def terminal(shots, history=0, suggestions=0, footer=2, widget=0, trim=(0, 0)):
                     if text.rstrip().endswith(","):
                         cut = text.index(",")
                     menu[i] = cells[:cut] + EMPTY[cut:]
-            # Pi normally fills the entire terminal above the editor. Collapse that space
-            # on a fresh session so the first prompt sits directly below the title.
-            transcript = screen[first:end]
-            used = (
-                len(transcript)
-                if any(c.data.strip() for line in transcript for c in line)
-                else 0
-            )
+            # Center the editor in the available space before the first message.
+            transcript = screen[:history]
+            if not any(c.data.strip() for line in transcript for c in line):
+                transcript = []
             lines = (
-                transcript[:used]
+                transcript
                 + screen[y - 1 - widget : y + 2]
                 + menu
                 + [EMPTY] * (suggestions - len(menu))
+                + screen[-footer:]
             )
-            image = render(
-                lines + screen[-footer:] + [EMPTY] * (len(transcript) - used)
-            )
-            if cursor != (x, used):
+            image = render(lines)
+            spare = (history - len(transcript)) * ROW
+            if spare:
+                canvas = Image.new("RGB", (WIDTH, image.height + spare), BG)
+                canvas.paste(image, (0, spare // 2))
+                image = canvas
+            left = PAD + CELL * x
+            top = spare // 2 + (len(transcript) + widget + 1) * ROW
+            if cursor != (left, top):
                 blink = tick
-                cursor = (x, used)
+                cursor = (left, top)
         if (tick - blink) % 26 >= 15:
             frame = image.copy()
-            left, top = PAD + CELL * x, (used + widget + 1) * ROW
             frame.paste(BG, (left, top, left + CELL, top + ROW))
             frames.append(frame)
         else:
@@ -176,49 +177,31 @@ def ease(t):
     return t * t * (3 - 2 * t)
 
 
-def header(package, title, key):
+def header(package, title):
     image = Image.new("RGB", (WIDTH, 62), HEADER)
     draw = ImageDraw.Draw(image)
     draw.text((PAD, 39), title, font=TITLE, fill=TEXT, anchor="ls")
     draw.text((WIDTH - PAD, 38), package, font=LABEL, fill="#93c7c4", anchor="rs")
-    if key:
-        right = WIDTH - PAD - round(LABEL.getlength(package)) - 26
-        left = right - round(LABEL.getlength(key)) - 26
-        assert left > PAD + TITLE.getlength(title)
-        draw.rounded_rectangle(
-            (left, 13, right, 48), radius=7, fill="#1d363b", outline="#558b87", width=2
-        )
-        draw.text(
-            ((left + right) / 2, 37), key, font=LABEL, fill="#7ce0cb", anchor="ms"
-        )
     return image
 
 
-def save(path, title, frames, keys):
+def save(path, title, frames):
     assert frames and all(frame.size == frames[0].size for frame in frames)
     # Ease the loop back to the start without introducing a loading indicator.
     if ImageChops.difference(frames[-1], frames[0]).getbbox():
         start, end = frames[0], frames[-1]
         frames.extend(Image.blend(end, start, ease(t / 9)) for t in range(1, 9))
     package = "pi-" + path.parent.parent.name
-    height = frames[0].height + 90
-    labels = {key: header(package, title, key) for key in [None, *keys.values()]}
+    bar = header(package, title)
+    height = bar.height + frames[0].height + 2 * VERTICAL_PAD
 
     def compose(i):
         image = Image.new("RGB", (WIDTH, height), BG)
-        image.paste(frames[i], (0, 76))
-        bar = labels[None]
-        for t, key in keys.items():
-            age = i - t
-            if -2 <= age < 12:
-                bar = Image.blend(
-                    labels[None], labels[key], min(1, (age + 3) / 3, (12 - age) / 3)
-                )
         image.paste(bar)
+        image.paste(frames[i], (0, bar.height + VERTICAL_PAD))
         return image
 
-    # Include every keycap in the palette, even when the press falls between samples.
-    samples = sorted({*range(0, len(frames), 12), *keys, len(frames) - 1})
+    samples = sorted({*range(0, len(frames), 12), len(frames) - 1})
     sheet = Image.new("RGB", (WIDTH, height * len(samples)), BG)
     for j, i in enumerate(samples):
         sheet.paste(compose(i), (0, j * height))
