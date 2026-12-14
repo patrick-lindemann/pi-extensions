@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `/usage` now shows lowercase keys and lighter action labels, like Pi's compact startup hints.
+
 ## [0.5.1] - 2026-12-14
 
 ### Changed

@@ -1,7 +1,7 @@
 // A small truecolor palette for rendering fixture output outside an interactive terminal.
 const colors = {
   dim: "167;181;202",
-  muted: "171;183;206",
+  muted: "201;211;226",
   success: "103;222;189",
   warning: "251;190;102",
   accent: "134;185;255",

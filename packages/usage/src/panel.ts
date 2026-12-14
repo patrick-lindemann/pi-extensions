@@ -70,17 +70,18 @@ export function createPanel(
     render(width) {
       const entries = readEntries();
       const tabs = count > 1 ? [renderTabs(entries, active, theme, width), ""] : [];
-      const hints = ["r to refresh", "Escape to close"];
+      const shortcut = (keys: string, action: string) => theme.fg("dim", keys) + theme.fg("muted", ` ${action}`);
+      const hints = [shortcut("r", "refresh"), shortcut("escape", "close")];
       if (count > 1) {
-        hints.unshift("Tab or ←→ to switch providers");
+        hints.unshift(shortcut("tab/←→", "switch provider"));
       }
-      const hint = hints.join(" · ");
+      const hint = hints.join(theme.fg("muted", " · "));
       const lines = visibleWidth(hint) <= width ? [hint] : hints;
       return [
         ...tabs,
         ...renderEntry(entries[active] as PanelEntry, theme, width),
         "",
-        ...lines.map((line) => truncateToWidth(theme.fg("dim", line), width, "")),
+        ...lines.map((line) => truncateToWidth(line, width, "")),
       ];
     },
     handleInput(data) {

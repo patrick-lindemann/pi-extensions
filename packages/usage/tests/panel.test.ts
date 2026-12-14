@@ -74,7 +74,7 @@ test("keeps the quota groups that match a name fragment and windows without a gr
   assert.equal(filterGroups(snapshot, undefined), snapshot);
 });
 
-test("keeps the close hint visible on narrow panels and only offers switching with multiple providers", () => {
+test("styles shortcuts like Pi's compact startup hints and splits them on narrow panels", () => {
   const entries = [
     { name: "Codex", providerId: "openai-codex" },
     { name: "Claude", providerId: "claude-code" },
@@ -85,13 +85,13 @@ test("keeps the close hint visible on narrow panels and only offers switching wi
       0,
       () => entries.slice(0, count),
       () => {},
-      { ...theme, fg: (_, text) => text },
+      theme,
       { matches: () => false },
       () => {},
     );
-  assert.equal(panel(1).render(72).at(-1), "r to refresh · Escape to close");
-  const hints = ["Tab or ←→ to switch providers", "r to refresh", "Escape to close"];
-  assert.equal(panel(2).render(72).at(-1), hints.join(" · "));
+  const hints = ["<dim>tab/←→<muted> switch provider", "<dim>r<muted> refresh", "<dim>escape<muted> close"];
+  assert.equal(panel(1).render(72).at(-1), hints.slice(1).join("<muted> · "));
+  assert.equal(panel(2).render(120).at(-1), hints.join("<muted> · "));
   assert.deepEqual(panel(2).render(40).slice(-3), hints);
 });
 
