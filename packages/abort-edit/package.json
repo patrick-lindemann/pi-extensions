@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-abort-edit",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Press Esc to cancel a Pi run and restore your last prompt to the editor. By default, you can rewind until Pi starts replying or calls a tool.",
   "license": "GPL-3.0-or-later",
   "author": "Patrick Lindemann <45126533+patrick-lindemann@users.noreply.github.com>",

@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-session-recap",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "See what happened while you were away. Pi shows a short session summary above the editor when you return, resume a session or run /recap.",
   "license": "GPL-3.0-or-later",
   "author": "Patrick Lindemann <45126533+patrick-lindemann@users.noreply.github.com>",

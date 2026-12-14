@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
 ### Added
 
 - Failed refreshes mark the last good footer reading as stale. Customize `display.staleMarker` or position it with `{stale}`.
@@ -24,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Added a `/usage` demo comparing five providers, a guide to showing weekly and five-hour limits together, and migration steps for `pi-usage-footer`.
+- Changed the license from MIT to GPL-3.0-or-later.
 - Updated OpenCode Go to query `opencode.ai/inference/go/v1/usage` first with `/zen/go/v1/usage` as a fallback, and matched `opencode-go-*`, `openai-codex-*`, `anthropic-*`, `claude-code-*`, `claude-bridge*`, `github-copilot-*`, `xai-*`, `radius-*`, and `vercel-ai-gateway-*` multi-account IDs.
 - Extended Codex parsing for `spend_control.individual_limit` and unlimited credits, Claude parsing for `spend` money objects and live non-binding limits, Copilot parsing for `quota_reset_date_utc`, `token_based_billing` (AI credits), `overage_count`, and all-unlimited plans, Z.AI parsing for daily/monthly units and `success: false`, MiniMax parsing for exhausted/unlimited statuses and `base_resp` errors, and Kimi parsing for `remaining`/`limit` fallback.
 
@@ -150,6 +153,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `quotaWindow`/`displayMode` keys automatically.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/usage
+[0.5.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-usage@0.5.0/packages/usage
 [0.4.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-usage@0.4.1/packages/usage
 [0.4.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-usage@0.4.0/packages/usage
 [0.3.1]: https://github.com/patrick-lindemann/pi-usage/compare/v0.3.0...v0.3.1

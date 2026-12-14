@@ -2,9 +2,12 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-14
+
 ### Changed
 
-- Added a demo showing how to restore a prompt with Esc and edit it before resending.
+- Added a demo showing how to restore a prompt with Esc and edit it before resending. The extension's behavior is unchanged.
+- Changed the license from MIT to GPL-3.0-or-later.
 
 ## [0.2.1] - 2026-12-11
 
@@ -42,6 +45,7 @@
 - Recall early-aborted prompts in the editor and remove the interrupted turn from the active chat.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/abort-edit
+[0.2.2]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-abort-edit@0.2.2/packages/abort-edit
 [0.2.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-abort-edit@0.2.1/packages/abort-edit
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-abort-edit@0.2.0/packages/abort-edit
 [0.1.3]: https://github.com/patrick-lindemann/pi-abort-edit/compare/v0.1.2...v0.1.3

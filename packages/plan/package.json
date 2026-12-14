@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-plan",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Read-only plan mode for Pi. Use /mode to switch between planning and editing. Sandbox shell writes with sandbox-exec on macOS or bubblewrap on Linux.",
   "license": "GPL-3.0-or-later",
   "author": "Patrick Lindemann <45126533+patrick-lindemann@users.noreply.github.com>",

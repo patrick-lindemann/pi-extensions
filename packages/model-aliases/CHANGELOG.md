@@ -2,11 +2,17 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
 ### Added
 
 - `/model-aliases explain <agent>` shows the configured route. Pi warns when a model pin overrides an agent alias.
-- Corrected the description of missing targets when `onMissingAlias` is `"error"`.
 - Local `pi-subagents` runs can use `model: alias/strong` and inherit the parent's preset. The setup guide covers both subagent packages and a separate Advisor Flow example.
+
+### Changed
+
+- Corrected the description of missing targets when `onMissingAlias` is `"error"`.
+- Changed the license from MIT to GPL-3.0-or-later.
 
 ## [0.4.1] - 2026-12-11
 
@@ -67,6 +73,7 @@
 - Tell the orchestrator in its system prompt which tiers exist and which model each uses, so that it picks a tier for `Agent` and workflow `agent()` calls.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/model-aliases
+[0.5.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.5.0/packages/model-aliases
 [0.4.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.4.1/packages/model-aliases
 [0.4.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.4.0/packages/model-aliases
 [0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-model-aliases@0.3.0/packages/model-aliases

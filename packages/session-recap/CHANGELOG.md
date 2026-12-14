@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
 ### Added
 
 - Use `{project}` in the recap format to show the working directory name.
@@ -11,6 +13,7 @@
 
 - The default prompt asks for a recap in the user's language.
 - Added a `/recap` demo and a config for disabling automatic summaries.
+- Changed the package license from MIT to GPL-3.0-or-later. The portions adapted from Thomas Mustier's code retain their MIT notices.
 
 ## [0.3.0] - 2026-12-11
 
@@ -50,6 +53,7 @@
 - Set the model, prompt, triggers, context window and display options in `~/.pi/agent/session-recap.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/session-recap
+[0.4.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-recap@0.4.0/packages/session-recap
 [0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-recap@0.3.0/packages/session-recap
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-recap@0.2.0/packages/session-recap
 [0.1.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-recap@0.1.0/packages/session-recap

@@ -2,10 +2,16 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
 ### Added
 
 - `/mode status` reports the current mode and its restrictions without toggling it.
 - Added a demo of `/mode plan` and `/mode build` and an example for starting Pi in plan mode.
+
+### Changed
+
+- Changed the license from MIT to GPL-3.0-or-later.
 
 ## [0.3.1] - 2026-12-12
 
@@ -51,6 +57,7 @@
 - Configure shortcut, footer visibility, mode labels, and colors in `<agent-dir>/plan.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/plan
+[0.4.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-plan@0.4.0/packages/plan
 [0.3.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-plan@0.3.1/packages/plan
 [0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-plan@0.3.0/packages/plan
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-plan@0.2.0/packages/plan

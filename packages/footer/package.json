@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-footer",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Customize Pi's footer with a one-line or multi-line status bar. Show the Git branch, model, context window usage and API cost. Choose what disappears in a narrow terminal.",
   "license": "GPL-3.0-or-later",
   "author": "Patrick Lindemann <45126533+patrick-lindemann@users.noreply.github.com>",

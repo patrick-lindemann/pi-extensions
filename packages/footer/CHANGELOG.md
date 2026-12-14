@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### Added
 
 - Show model display names, a compact context percentage, or used or remaining context tokens.
@@ -15,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Added five example layouts with previews and a setup guide for subscription limits.
+- Changed the license from MIT to GPL-3.0-or-later.
 
 ## [0.2.1] - 2026-12-11
 
@@ -60,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Without a configuration, the footer matches pi's own footer.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/footer
+[0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-footer@0.3.0/packages/footer
 [0.2.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-footer@0.2.1/packages/footer
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-footer@0.2.0/packages/footer
 [0.1.1]: https://github.com/patrick-lindemann/pi-footer/compare/v0.1.0...v0.1.1

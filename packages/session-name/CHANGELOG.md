@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
 ### Added
 
 - Use `mode: "heuristic"` for local titles or `fallbackToSessionModel: false` to avoid retrying with the active model.
@@ -10,6 +12,7 @@
 
 - Skip standalone greetings when choosing a task for the title.
 - Added a demo of automatic naming and instructions for using a smaller model for titles.
+- Changed the license from MIT to GPL-3.0-or-later.
 
 ## [0.3.0] - 2026-12-11
 
@@ -53,6 +56,7 @@
 - `/session-name` writes a new name from the first user message of the current branch.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/session-name
+[0.4.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-name@0.4.0/packages/session-name
 [0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-name@0.3.0/packages/session-name
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-name@0.2.0/packages/session-name
 [0.1.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-session-name@0.1.0/packages/session-name
