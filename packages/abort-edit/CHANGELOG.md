@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Clear Pi's “Navigated to selected point” notice when an interrupted prompt returns to the editor.
+
 ## [0.2.2] - 2026-12-14
 
 ### Changed

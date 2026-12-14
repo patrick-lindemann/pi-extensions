@@ -106,6 +106,10 @@ test("rewinds after settlement, restores the prompt and persists the active bran
   assert.deepEqual(run.navigateTree.mock.calls[0].arguments, ["user", { summarize: false }]);
   assert.deepEqual(run.branch, []);
   assert.equal(run.ctx.ui.getEditorText(), "Original prompt");
+  assert.deepEqual(
+    run.notify.mock.calls.map((call) => call.arguments),
+    [["", "info"]],
+  );
   assert.equal(run.appendEntry.mock.callCount(), 1);
   await run.runCommand();
   assert.equal(run.navigateTree.mock.callCount(), 1);
@@ -159,6 +163,7 @@ test("does not append a marker if another extension cancels navigation", async (
   await run.runCommand();
   assert.equal(run.navigateTree.mock.callCount(), 1);
   assert.equal(run.appendEntry.mock.callCount(), 0);
+  assert.equal(run.notify.mock.callCount(), 0);
 });
 
 test("loadConfig reads valid keys, allows $schema and warns on invalid or unknown keys", () => {

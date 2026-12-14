@@ -92,6 +92,8 @@ export function registerExtension(pi: ExtensionAPI, configPath?: string): void {
       }
       const result = await ctx.navigateTree(target.entryId, { summarize: false });
       if (!result.cancelled) {
+        // Pi replaces consecutive info messages. Clear its tree navigation notice before the next render.
+        ctx.ui.notify("", "info");
         // Without an entry on the new branch, Pi resumes at the last saved entry on the abandoned branch.
         pi.appendEntry(rewindCommand);
       }
