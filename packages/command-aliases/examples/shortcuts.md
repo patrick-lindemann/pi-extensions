@@ -10,7 +10,7 @@ Run `/reload` in Pi. Try `/effort high`. To shorten it to `/th`, enter `/command
 
 `/clear` runs `/new`. It starts a fresh session with Pi's defaults. The old one stays in `/resume`.
 
-![Pi lists the defaults and a custom alias. Typing /th sets the thinking level to high.](../docs/demo.gif)
+![Create the /th shortcut, reload, then use it to set the thinking level to high.](../docs/demo.gif)
 
 ## Shortcuts for other extensions
 
