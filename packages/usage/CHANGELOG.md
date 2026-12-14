@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The `/usage` panel now shows each keyboard hint on its own line when the hints don't fit side by side.
+
 ## [0.5.0] - 2026-12-14
 
 ### Added
