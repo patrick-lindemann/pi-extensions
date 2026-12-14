@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-14
+
 ### Changed
 
 - `/usage` now shows lowercase keys and lighter action labels, like Pi's compact startup hints.
@@ -163,6 +165,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `quotaWindow`/`displayMode` keys automatically.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/usage
+[0.5.2]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-usage@0.5.2/packages/usage
 [0.5.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-usage@0.5.1/packages/usage
 [0.5.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-usage@0.5.0/packages/usage
 [0.4.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-usage@0.4.1/packages/usage

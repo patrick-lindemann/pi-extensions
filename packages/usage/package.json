@@ -1,6 +1,6 @@
 {
   "name": "@patrick-lindemann/pi-usage",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Use /usage in Pi to check rate limits and balances across 18 providers, including Codex, Claude Code, Google AI Ultra, Antigravity, OpenCode Go and GitHub Copilot. See subscription quotas, reset times and tokens per second in the footer.",
   "license": "GPL-3.0-or-later",
   "author": "Patrick Lindemann <45126533+patrick-lindemann@users.noreply.github.com>",
