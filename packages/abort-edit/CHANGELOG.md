@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-14
+
 ### Changed
 
 - Clear Pi's “Navigated to selected point” notice when an interrupted prompt returns to the editor.
@@ -49,6 +51,7 @@
 - Recall early-aborted prompts in the editor and remove the interrupted turn from the active chat.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/abort-edit
+[0.2.3]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-abort-edit@0.2.3/packages/abort-edit
 [0.2.2]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-abort-edit@0.2.2/packages/abort-edit
 [0.2.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-abort-edit@0.2.1/packages/abort-edit
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-abort-edit@0.2.0/packages/abort-edit
