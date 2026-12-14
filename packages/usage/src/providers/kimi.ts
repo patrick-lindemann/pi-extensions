@@ -5,6 +5,7 @@ import {
   createWindow,
   parseDate,
   readCount,
+  readEpoch,
   readNumber,
   readRecord,
   readString,
@@ -14,7 +15,7 @@ import { HttpUsageProvider } from "./provider.ts";
 
 type Reading = { usedPercent: number; resetAt?: number };
 
-/** Kimi Code subscription limits. */
+/** Kimi Code subscription limits (works with Pi `/login kimi-coding` OAuth and `KIMI_API_KEY`). */
 export class KimiProvider extends HttpUsageProvider {
   readonly id = "kimi";
   readonly name = "Kimi Code";
@@ -65,11 +66,16 @@ export class KimiProvider extends HttpUsageProvider {
 function _readCountWindow(detail: unknown): Reading | undefined {
   const item = readRecord(detail);
   const limit = readCount(item?.limit);
-  const used = readCount(item?.used);
+  const remaining = readCount(item?.remaining);
+  const used =
+    readCount(item?.used) ?? (limit !== undefined && remaining !== undefined ? limit - remaining : undefined);
   if (limit === undefined || limit <= 0 || used === undefined) {
     return undefined;
   }
-  return { usedPercent: clampPercent((used / limit) * 100), resetAt: parseDate(item?.resetTime) };
+  return {
+    usedPercent: clampPercent((used / limit) * 100),
+    resetAt: _readResetTime(item),
+  };
 }
 
 function _readDurationMinutes(window: unknown): number | undefined {
@@ -98,6 +104,16 @@ function _readRatioWindow(detail: unknown): Reading | undefined {
   }
   return {
     usedPercent: clampPercent(ratio <= 1 ? ratio * 100 : ratio),
-    resetAt: parseDate(item?.resetTime) ?? parseDate(item?.resetsAt),
+    resetAt: _readResetTime(item),
   };
+}
+
+function _readResetTime(item: Record<string, unknown> | undefined): number | undefined {
+  return (
+    parseDate(item?.resetTime) ??
+    parseDate(item?.reset_at) ??
+    parseDate(item?.resetsAt) ??
+    readEpoch(item?.resetTime) ??
+    readEpoch(item?.reset_at)
+  );
 }

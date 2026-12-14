@@ -1,0 +1,37 @@
+name: Usage provider broken or drifted
+description: Report a pi-usage provider whose quota or balance stopped matching the provider dashboard or CLI.
+labels:
+  - usage-drift
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste OAuth tokens, API keys, account IDs, emails, HTTP headers, or raw unredacted API responses.
+        Run the sanitized check below from a local clone and paste only its output.
+  - type: input
+    id: route
+    attributes:
+      label: Pi provider ID
+      placeholder: "google-ai-ultra, openai-codex, github-copilot, xai, ..."
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Pi and pi-usage versions
+      placeholder: "Pi 1.10.0, @patrick-lindemann/pi-usage 0.4.1"
+    validations:
+      required: true
+  - type: textarea
+    id: live_check
+    attributes:
+      label: Sanitized live-check output
+      description: "Run `npm run usage:live-check -- --route <id> --use-pi-auth` (or `--use-cli` for Antigravity, Claude Code, or Grok) and paste the sanitized output."
+      render: text
+  - type: textarea
+    id: expected
+    attributes:
+      label: What the provider dashboard or official CLI shows
+      description: "Describe the quota percentage, reset time, or balance shown by the provider's own dashboard or CLI, and how `/usage` differs."
+    validations:
+      required: true

@@ -34,6 +34,7 @@ export type DisplayConfig = {
 export type Config = {
   /** `provider/id` of the model that writes the recap, or `null` for the session's model. */
   model: string | null;
+  fallbackToSessionModel: boolean;
   maxTokens: number;
   /** Custom recap instruction prompt, or `null` for the built-in prompt. */
   prompt: string | null;
@@ -44,6 +45,7 @@ export type Config = {
 
 export const defaultConfig: Config = {
   model: null,
+  fallbackToSessionModel: true,
   maxTokens: 1024,
   prompt: null,
   triggers: {
@@ -68,7 +70,16 @@ export const defaultConfig: Config = {
   },
 };
 
-const KNOWN_TOP = new Set(["$schema", "model", "maxTokens", "prompt", "triggers", "context", "display"]);
+const KNOWN_TOP = new Set([
+  "$schema",
+  "model",
+  "fallbackToSessionModel",
+  "maxTokens",
+  "prompt",
+  "triggers",
+  "context",
+  "display",
+]);
 const KNOWN_TRIGGERS = new Set([
   "enabled",
   "awaySeconds",
@@ -137,6 +148,11 @@ export function loadConfig(path = join(getAgentDir(), "session-recap.json")): { 
     warnings.push(`"model" must be "provider/id" or null, not ${JSON.stringify(data.model)}`);
   }
 
+  if (typeof data.fallbackToSessionModel === "boolean") {
+    config.fallbackToSessionModel = data.fallbackToSessionModel;
+  } else if (data.fallbackToSessionModel !== undefined) {
+    warnings.push(`"fallbackToSessionModel" must be true or false, not ${JSON.stringify(data.fallbackToSessionModel)}`);
+  }
   if (typeof data.maxTokens === "number" && Number.isInteger(data.maxTokens) && data.maxTokens > 0) {
     config.maxTokens = data.maxTokens;
   } else if (data.maxTokens !== undefined) {

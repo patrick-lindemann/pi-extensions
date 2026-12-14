@@ -22,13 +22,26 @@ const bucketWindows = [
   ["weekly", commonWindows.weekly],
 ] as const;
 
-/** Antigravity quota groups, read through the `agy` CLI that the Antigravity bridge uses. */
+export type AgyRunner = (command: string, args: readonly string[]) => Promise<string>;
+
+async function _runAgy(command: string, args: readonly string[]): Promise<string> {
+  const { stdout } = await execFileAsync(command, [...args], { timeout: 35_000, maxBuffer: 1024 * 1024 });
+  return stdout;
+}
+
+/** Antigravity quota groups, read through the `agy` CLI that Antigravity bridges use. */
 export class AntigravityProvider extends UsageProvider {
   readonly id = "antigravity";
   readonly name = "Antigravity";
   /** The status entry shows these windows for the quota group of the active model. */
   readonly windows = [showInStatus(commonWindows.fiveHour), commonWindows.weekly];
   readonly groups = ["gemini"];
+  private readonly runCommand: AgyRunner;
+
+  constructor(runCommand: AgyRunner = _runAgy) {
+    super();
+    this.runCommand = runCommand;
+  }
 
   matches(providerId: string): boolean {
     return providerId.startsWith("antigravity");
@@ -36,11 +49,14 @@ export class AntigravityProvider extends UsageProvider {
 
   async fetchUsage(ctx: ProviderContext) {
     // The `/usage` command in print mode answers from the account quota and uses no tokens.
-    const { stdout } = await execFileAsync(
-      process.env.AGY_BIN || "agy",
-      ["--print", "/usage", "--output-format", "json", "--print-timeout", "30s"],
-      { timeout: 35_000, maxBuffer: 1024 * 1024 },
-    );
+    const stdout = await this.runCommand(process.env.AGY_BIN || "agy", [
+      "--print",
+      "/usage",
+      "--output-format",
+      "json",
+      "--print-timeout",
+      "30s",
+    ]);
     return parseAntigravityUsage(JSON.parse(stdout), ctx.model?.id);
   }
 }

@@ -1,4 +1,30 @@
+/*
+ * Portions of this file are derived from @tmustier/pi-session-recap
+ * (https://github.com/tmustier/pi-extensions), used under the MIT License:
+ *
+ * Copyright (c) 2026 Thomas Mustier
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
 import { statSync, utimesSync } from "node:fs";
+import { basename } from "node:path";
 import type { Api, AssistantMessage, Context, Model } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { parseColor, type TUI } from "@earendil-works/pi-tui";
@@ -9,7 +35,7 @@ const RECAP_KEY = "session-recap";
 const POST_TURN_DEBOUNCE_MS = 3000;
 const RESUME_DELAY_MS = 300;
 const DEFAULT_PROMPT =
-  "The user stepped away and is coming back. Write exactly 1-3 short sentences. " +
+  "The user stepped away and is coming back. Write 1-3 short sentences in the user's language. " +
   "Start by stating the high-level task — what they are building or debugging, not " +
   "implementation details. Next: the concrete next step. Skip status reports and commit recaps.";
 const CONTENT_ENTRY_TYPES = new Set(["message", "custom_message", "compaction", "branch_summary", "context_edit"]);
@@ -74,7 +100,9 @@ export function showRecap(ctx: ExtensionContext, recap: string, display: Display
   // A replacer function keeps `$&` and `$$` in the recap literal.
   showMessage(
     ctx,
-    display.format.replaceAll("{text}", () => text),
+    display.format.replace(/\{text\}|\{project\}/g, (key) =>
+      key === "{text}" ? text : basename(ctx.cwd).replace(/\p{Cc}/gu, ""),
+    ),
     display,
   );
 }
@@ -100,7 +128,9 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
   function warn(ctx: ExtensionContext, message: string): void {
     if (!warned) {
       warned = true;
-      ctx.ui.notify(`pi-session-recap: ${message}, so the session's model writes the recap`, "warning");
+      const action =
+        config.fallbackToSessionModel && ctx.model ? "the session's model writes the recap" : "skipping the recap";
+      ctx.ui.notify(`pi-session-recap: ${message}, ${action}`, "warning");
     }
   }
 
@@ -152,7 +182,7 @@ export function registerExtension(pi: ExtensionAPI, path?: string): void {
     ctx: ExtensionContext,
     signal: AbortSignal,
   ): Promise<{ recap?: SavedRecap; truncated?: boolean }> {
-    const fallback = ctx.model;
+    const fallback = !config.model || config.fallbackToSessionModel ? ctx.model : undefined;
     if (config.model) {
       const slash = config.model.indexOf("/");
       const configured = ctx.modelRegistry.find(config.model.slice(0, slash), config.model.slice(slash + 1));

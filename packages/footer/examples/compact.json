@@ -1,0 +1,12 @@
+{
+  "lines": [
+    [["cwd", "branch"], ["context", "model"]],
+    [["status:mode", "status:pi-usage.quota", "status:pi-usage.tps", "status:*"]]
+  ],
+  "items": {
+    "cwd": { "style": "name", "priority": 1 },
+    "status:pi-usage.tps": { "priority": 0 },
+    "branch": { "color": "accent", "priority": 0 },
+    "context": { "decimals": 0 }
+  }
+}

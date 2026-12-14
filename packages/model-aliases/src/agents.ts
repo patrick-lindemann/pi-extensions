@@ -55,10 +55,14 @@ export function loadAgents(cwd: string, trusted: boolean): Map<string, Agent> {
 }
 
 /** Finds an enabled agent by exact name, else by a case-insensitive name that matches one agent only. */
-function findAgent(agents: Map<string, Agent>, type: string): Agent | undefined {
+export function findAgent(agents: Map<string, Agent>, type: string): Agent | undefined {
   const matches = [...agents].filter(([name]) => name.toLowerCase() === type.toLowerCase());
   const agent = agents.get(type) ?? (matches.length === 1 ? matches[0][1] : undefined);
   return agent?.enabled ? agent : undefined;
+}
+
+export function agentAlias(agent: Agent | undefined, config: Config): string | undefined {
+  return agent?.alias !== undefined && config.aliases.includes(agent.alias) ? agent.alias : config.defaultAlias;
 }
 
 /**
@@ -80,7 +84,7 @@ export function applyDefaultAlias(
   if (agent?.model !== undefined) {
     return;
   }
-  const alias = agent?.alias !== undefined && config.aliases.includes(agent.alias) ? agent.alias : config.defaultAlias;
+  const alias = agentAlias(agent, config);
   if (alias !== undefined) {
     input.model = `${ALIAS_PROVIDER}/${alias}`;
   }

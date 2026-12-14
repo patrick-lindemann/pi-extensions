@@ -1,0 +1,8 @@
+{
+  "lines": [[["provider", "model", "route"], ["context"]], [["status:*"]]],
+  "items": {
+    "provider": { "alwaysShow": true, "priority": 0 },
+    "route": { "color": "accent" },
+    "context": { "decimals": 0, "priority": 1 }
+  }
+}

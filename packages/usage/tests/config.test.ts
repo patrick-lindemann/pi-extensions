@@ -18,6 +18,8 @@ test("inherits each display field through the exact ID, family, root, and defaul
     groups: ["all"],
     display: {
       format: "{remaining}% left",
+      staleMarker: "cached",
+      notify: true,
       separator: " | ",
       resetFormat: "both",
       barColor: "lightgray",
@@ -33,13 +35,17 @@ test("inherits each display field through the exact ID, family, root, and defaul
           colors: { warning: { color: "#ffaa00" } },
         },
       },
-      "openai-codex-2": { display: { format: "{percent}%", colors: { critical: { at: 95 } } } },
+      "openai-codex-2": {
+        display: { format: "{percent}%", notify: "critical", staleMarker: false, colors: { critical: { at: 95 } } },
+      },
       "openai-codex-3": { windows: [], groups: [], display: { barColor: " teal ", colors: false } },
     },
   });
   assert.deepEqual(resolveDisplay(config, "openai-codex-2", "openai-codex"), {
     windows: ["monthly"],
     groups: ["gpt"],
+    notify: "critical",
+    staleMarker: false,
     format: "{percent}%",
     separator: " | ",
     resetFormat: "both",
@@ -50,6 +56,8 @@ test("inherits each display field through the exact ID, family, root, and defaul
   assert.deepEqual(resolveDisplay(config, "openai-codex-3", "openai-codex"), {
     windows: [],
     groups: [],
+    notify: true,
+    staleMarker: "cached",
     format: "{percent}%",
     separator: " | ",
     resetFormat: "both",
@@ -60,6 +68,8 @@ test("inherits each display field through the exact ID, family, root, and defaul
   assert.deepEqual(resolveDisplay(config, "copilot", "copilot"), {
     windows: ["weekly"],
     groups: ["all"],
+    notify: true,
+    staleMarker: "cached",
     format: "{remaining}% left",
     separator: " | ",
     resetFormat: "both",
@@ -236,6 +246,8 @@ function _defaults(): Omit<LoadedConfig["config"], "providers"> {
     display: {
       status: true,
       format: "{percent}%/{label} ↺{reset}",
+      staleMarker: "(stale)",
+      notify: false,
       separator: " ",
       resetFormat: "compact",
       barWidth: 30,

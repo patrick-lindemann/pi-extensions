@@ -1,22 +1,21 @@
-# pi-session-recap
+# pi-session-recap: a session summary when you return to Pi
 
 [![npm](https://img.shields.io/npm/v/%40patrick-lindemann%2Fpi-session-recap)](https://www.npmjs.com/package/@patrick-lindemann/pi-session-recap)
 [![Pi](https://img.shields.io/badge/pi-1.8%2B-blue)](https://pi.dev)
 [![License](https://img.shields.io/npm/l/%40patrick-lindemann%2Fpi-session-recap)](https://github.com/patrick-lindemann/pi-extensions/blob/main/LICENSE)
 [![CI](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml/badge.svg)](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml)
 
-Show a short recap of your [Pi](https://pi.dev) session when you return to it. `pi-session-recap` summarizes the current task and next step in 1 to 3 sentences, displays it in the TUI without adding it to the model's conversation, and clears it as soon as you type or the agent starts work.
+Return to a [Pi](https://pi.dev) session and see what you were working on and what to try next. Run `/recap` to get a summary above the editor at any time.
 
-## Features
+```sh
+pi install npm:@patrick-lindemann/pi-session-recap
+```
 
-- Triggers on terminal focus loss (`awaySeconds`), post-turn completion while unfocused, idle time (`idleSeconds`) when focus events are unavailable, and session resume (`pi -c`, `/resume`, `/fork`).
-- On-demand `/recap` command that runs at any time, even after short replies.
-- Saves each recap as a `session-recap` custom entry and restores the session file's modification time, so `pi -c` keeps opening the same session.
-- Reuses the saved recap on resume without a model call when no new messages, compactions, branch summaries, or context edits came after it.
-- Displays the recap as a Pi widget above or below the editor in both regular and fullscreen modes, and clears it on input, agent start, compaction, and `/tree` navigation.
-- Supports a dedicated recap model (including `alias/<name>`) with fallback to the session's active model, custom prompts, and configurable context limits.
+![After /recap, Pi suggests testing two requests with the same order ID.](https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/session-recap/docs/demo.gif)
 
-## Usage
+Each new recap uses a separate model request that can include tool results. To turn off automatic requests, set `triggers.enabled` to `false`. [See the manual setup and how to pair it with session titles](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/session-recap/examples/sessions.md).
+
+## When does Pi write a recap?
 
 Automatic recaps start in four situations:
 
@@ -31,15 +30,11 @@ Run `/recap` to generate a recap at once, bypassing the activity threshold.
 
 Each recap is stored in the session file as a `session-recap` custom entry with `text` and `model`. When you reopen the session and nothing new was added after that entry, Pi shows the saved text directly without calling a model. Saving the entry restores the file's `atime` and `mtime`, so `pi -c` and the session picker keep their existing order.
 
-The recap disappears when you submit input or the agent starts a new run. The model never sees it.
+The widget disappears when you submit input, start a run, compact the session or navigate with `/tree`. It works in both regular and fullscreen mode. Pi doesn't add the recap to the model's conversation.
 
-## Install
+## Try it for one session
 
-```sh
-pi install npm:@patrick-lindemann/pi-session-recap
-```
-
-To try it for one session without other extensions:
+To load only this extension:
 
 ```sh
 pi --no-extensions -e npm:@patrick-lindemann/pi-session-recap
@@ -54,7 +49,8 @@ Create `~/.pi/agent/session-recap.json` (or `$PI_CODING_AGENT_DIR/session-recap.
 
 ```json
 {
-  "model": "alias/fast",
+  "model": null,
+  "fallbackToSessionModel": true,
   "maxTokens": 1024,
   "prompt": null,
   "triggers": {
@@ -86,14 +82,15 @@ Create `~/.pi/agent/session-recap.json` (or `$PI_CODING_AGENT_DIR/session-recap.
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `model` | `null` | `provider/id` of the model that writes recaps (`alias/<name>` works), or `null` to use the session's active model. |
+| `model` | `null` | Use a `provider/id`, a role such as `alias/fast` from [pi-model-aliases](https://pi.dev/packages/@patrick-lindemann/pi-model-aliases), or `null` for the session's active model. |
+| `fallbackToSessionModel` | `true` | Set to `false` to skip a recap if the configured model is missing or fails. |
 | `maxTokens` | `1024` | Maximum output tokens for the recap request. Replies cut off at the token limit are discarded. |
-| `prompt` | `null` | Custom instruction prompt, or `null` for the built-in 1 to 3 sentence prompt. |
+| `prompt` | `null` | Custom instruction prompt, or `null` to ask for 1 to 3 sentences in your language. |
 | `triggers` | see below | Automatic trigger timings, focus reporting, resume behavior, and activity threshold. |
 | `context` | see below | Conversation window and broader context included in the recap request. |
 | `display` | see below | Header text, colors, TUI placement, and status indicator. |
 
-If the configured `model` is unavailable or fails, `pi-session-recap` falls back to the session's active model and shows a warning once per session. Recap tokens are recorded in the session's usage under the `session-recap` kind.
+By default, if the configured `model` is unavailable or fails, `pi-session-recap` falls back to the session's active model and shows a warning once per session. Recap tokens are recorded in the session's usage under the `session-recap` kind.
 
 ### `triggers`
 
@@ -119,7 +116,7 @@ If the configured `model` is unavailable or fails, `pi-session-recap` falls back
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `format` | `"Recap: {text}"` | Template for the recap text. Must include `{text}`. |
+| `format` | `"Recap: {text}"` | Must include `{text}`. Try `"{project}: {text}"` to show the working directory's name. Pi inserts it locally after generating the recap. |
 | `color` | `"dim"` | Text color for the recap and status messages. Accepts Pi theme colors or `#rgb` / `#rrggbb` hex. |
 | `placement` | `"aboveEditor"` | Widget placement in both regular and fullscreen modes: `"aboveEditor"` or `"belowEditor"`. |
 | `showStatus` | `true` | Shows `Drafting recap…` in the recap view during manual (`/recap`) and idle recaps. |
@@ -133,8 +130,8 @@ If the configured `model` is unavailable or fails, `pi-session-recap` falls back
 
 ## Credits
 
-Based on `pi-session-recap` by Thomas Mustier (MIT).
+Parts of the code derive from [`@tmustier/pi-session-recap`](https://github.com/tmustier/pi-extensions) by Thomas Mustier, used under the MIT License. The notice is in the header of `src/context.ts` and `src/extension.ts`.
 
-## Develop
+## Development
 
-See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md) in the repository root.
+See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md).

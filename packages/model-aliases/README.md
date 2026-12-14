@@ -1,24 +1,23 @@
-# pi-model-aliases
+# pi-model-aliases: choose models by role in Pi
 
 [![npm](https://img.shields.io/npm/v/%40patrick-lindemann%2Fpi-model-aliases)](https://www.npmjs.com/package/@patrick-lindemann/pi-model-aliases)
-[![Pi](https://img.shields.io/badge/pi-1.8%2B-blue)](https://pi.dev)
+[![Pi](https://img.shields.io/badge/pi-1.0%2B-blue)](https://pi.dev)
 [![License](https://img.shields.io/npm/l/%40patrick-lindemann%2Fpi-model-aliases)](https://github.com/patrick-lindemann/pi-extensions/blob/main/LICENSE)
 [![CI](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml/badge.svg)](https://github.com/patrick-lindemann/pi-extensions/actions/workflows/ci.yml)
 
-Define provider-aware model aliases (`alias/fast`, `alias/balanced`, `alias/strong`, or your own names) in [Pi](https://pi.dev). Presets map each alias to a real model and optional thinking effort, and Pi picks the preset from the active session's provider. Cost, context limits, and transcripts show the real model that answered.
+Use `alias/fast` for code searches and `alias/strong` for reviews. When you want to try a different review model, change one preset instead of editing every agent file. [Pi](https://pi.dev) still reports the cost and context limit of the model that answered.
 
-## Features
+```sh
+pi install npm:@patrick-lindemann/pi-model-aliases
+```
 
-- Registers each alias as a virtual Pi model (`alias/<name>`) that works with `/model`, `--model`, subagents, and extensions.
-- Maps each session provider to a preset through `providerPresets`, with preset inheritance (`extends`) and mixed providers inside one preset.
-- Adds `/model-aliases` to inspect active mappings, list presets, switch presets for the current session, or return to automatic selection (`/model-aliases use auto`).
-- Integrates with [pi-subagents](https://github.com/tintinweb/pi-subagents) through call parameters, agent frontmatter (`alias:`), `defaultAlias`, and an optional system prompt note.
-- Merges project-level `.pi/model-aliases.json` overrides over global `~/.pi/agent/model-aliases.json` settings in trusted projects.
-- Checks configured targets against the model catalog at startup and keeps tool follow-ups and retries on the same model so prompt caches and thinking signatures stay valid.
+Start with [the two-preset example](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/model-aliases/examples/subagents.md#set-the-two-targets). Check the model IDs against `pi --list-models`, save the settings in `~/.pi/agent/model-aliases.json` and run `/reload`. You can use the aliases in Pi without installing a subagent extension.
 
-## Usage
+![The review preset switches strong from Claude Sonnet to Codex without changing fast.](https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/model-aliases/docs/demo.gif)
 
-Use `alias/<name>` anywhere Pi or a compatible extension accepts a model, including `--model alias/balanced` and `/model`.
+## Switch model presets
+
+Select `alias/fast` with `/model` or start Pi with `pi --model alias/fast`. You can also use aliases in [other extensions](#works-with).
 
 Run `/model-aliases` to see the active preset and the resolved model and effort for each alias. Use subcommands to list presets, override the provider default for the current session, or return to automatic selection:
 
@@ -26,6 +25,7 @@ Run `/model-aliases` to see the active preset and the resolved model and effort 
 | --- | --- |
 | `/model-aliases` or `/model-aliases show` | Show the preset in effect and each alias target |
 | `/model-aliases list` | List all configured presets and their alias targets |
+| `/model-aliases explain <agent>` | Show the agent file, its alias or model pin, and the configured route without making a model request. |
 | `/model-aliases use <preset>` | Apply `<preset>` for this session (autocompletes preset names) |
 | `/model-aliases use auto` | Clear the session override and use `providerPresets` again |
 
@@ -37,7 +37,15 @@ When you select `alias/<name>` directly with `/model`, preset selection keeps th
 
 ## Subagents
 
-The orchestrator's system prompt receives a short note listing the active aliases, their current targets, and any configured descriptions so it can pick an alias on its own. Subagents do not receive this note.
+The two subagent packages use different fields. Choose the one you have installed.
+
+### `subagent` and `/run`
+
+With [pi-subagents](https://pi.dev/packages/pi-subagents), set `model: alias/strong` in the agent file. Its `alias:` field gives the agent another name. [Load the child extension](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/model-aliases/examples/subagents.md#pi-subagents) so local foreground and background runs can use the preset active at launch. To switch models for one task, try `/run reviewer[model=alias/fast] Check the retry tests`.
+
+### `Agent` and `agent()`
+
+With [@tintinweb/pi-subagents](https://pi.dev/packages/@tintinweb/pi-subagents), set `alias: strong` in the agent file. [See the two example agents](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/model-aliases/examples/subagents.md#tintinwebpi-subagents).
 
 For an `Agent` tool call, the subagent's alias comes from the first rule that matches:
 
@@ -53,23 +61,18 @@ For an `Agent` tool call, the subagent's alias comes from the first rule that ma
 
 3. The `defaultAlias` setting.
 
-If an agent file sets `model:`, that model stays because `pi-subagents` ranks it above the tool call. If `alias:` names an unknown alias, Pi warns at session start with the agent file path and falls back to `defaultAlias`. When no preset applies to the session's provider, `Agent` calls run unchanged on the orchestrator's model, and explicit `alias/<name>` calls follow `onMissingAlias`.
+Run `/model-aliases explain reviewer` to check the default route before starting a review. This shows the configuration, not the model that served a past request. If an agent file sets both `model:` and `alias:`, Pi warns at startup. The model pin takes precedence. If `alias:` names an unknown alias, Pi warns at session start with the agent file path and falls back to `defaultAlias`. When no preset applies to the session's provider, `Agent` calls run unchanged on the orchestrator's model, and explicit `alias/<name>` calls follow `onMissingAlias`.
 
-## Other extensions
+## Works with
+
+- [pi-advisor-flow](https://pi.dev/packages/pi-advisor-flow): [keep the executor fixed and switch advisors](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/model-aliases/examples/advisor.md) with `advisor=alias/strong`.
+- [pi-session-name](https://pi.dev/packages/@patrick-lindemann/pi-session-name) and [pi-session-recap](https://pi.dev/packages/@patrick-lindemann/pi-session-recap): set `"model": "alias/fast"` for titles and summaries without changing the chat model.
 
 Extensions can use `alias/<name>` when they look up the model in Pi's model registry and send requests through `ctx.modelRegistry.streamSimple()` or `ctx.modelRegistry.completeSimple()`. Pi does not resolve aliases for `complete()`, `stream()`, or direct `@earendil-works/pi-ai` calls; those fall back to the session's model or skip the request.
 
-For example, [pi-session-name](https://www.npmjs.com/package/@patrick-lindemann/pi-session-name) and [pi-session-recap](https://www.npmjs.com/package/@patrick-lindemann/pi-session-recap) accept `"model": "alias/fast"` in their config files.
+## Try it for one session
 
-## Install
-
-Requires Pi 1.8 or later. [pi-subagents](https://github.com/tintinweb/pi-subagents) is optional.
-
-```sh
-pi install npm:@patrick-lindemann/pi-model-aliases
-```
-
-To try it for one session without other extensions:
+To load only this extension with your existing alias settings:
 
 ```sh
 pi --no-extensions -e npm:@patrick-lindemann/pi-model-aliases
@@ -156,11 +159,11 @@ If none of these defines the alias, `onMissingAlias` applies. Pi also warns at s
 ## Limits
 
 - Agent frontmatter `alias:` and `defaultAlias` apply to `Agent` tool calls only, not to workflow `agent()` calls.
-- Pi reads agent files only from `~/.pi/agent/agents/`, `.agents/agents/`, and `.pi/agents/`, not from Pi packages.
-- The `/agents` menu of `pi-subagents` does not display `alias:`.
+- `explain` reports the agent file, not any per-run or provider overrides in `pi-subagents`. It reads agent files only from `~/.pi/agent/agents/`, `.agents/agents/`, and `.pi/agents/`, not from Pi packages.
+- The `/agents` menu of `@tintinweb/pi-subagents` does not display `alias:`.
 - Aliases that only the project's `.pi/model-aliases.json` lists register at session start, after Pi has chosen the startup model. `pi --model alias/<name>` finds only aliases of the global file. A resumed session whose model was such an alias starts on the physical model that answered last; select the alias again with `/model`. A project `aliases` list that leaves out a global alias removes that alias for the session.
-- If the "Scope models" setting in `pi-subagents` is enabled, add the `alias/<name>` models to `enabledModels` in Pi's `settings.json`.
+- If the "Scope models" setting in `@tintinweb/pi-subagents` is enabled, add the `alias/<name>` models to `enabledModels` in Pi's `settings.json`.
 
-## Develop
+## Development
 
-See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md) in the repository root.
+See [CONTRIBUTING.md](https://github.com/patrick-lindemann/pi-extensions/blob/main/CONTRIBUTING.md).

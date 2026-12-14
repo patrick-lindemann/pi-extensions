@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
-import { parseColor, rgbColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { parseColor, rgbColor, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import namedColors from "color-name";
 import { type FooterConfig, type ItemStyle, resolveStyle, statusPrefix, textPrefix } from "./config.ts";
 import { type BuiltinItem, type FooterState, type ItemValue, itemReaders, readStats, usageItems } from "./items.ts";
@@ -73,13 +73,20 @@ export function renderLayout(
       },
     ];
   };
+  const maxLines = config.items["status:*"]?.maxLines ?? 1;
   return config.lines.flatMap((line) => {
-    const fitted = _fitLine(
-      line.map((column) => column.flatMap(readParts)),
-      config.gap,
-      theme,
-      width,
-    );
+    const columns = line.map((column) => column.flatMap(readParts));
+    const column = line[0];
+    if (
+      maxLines > 1 &&
+      width > 0 &&
+      line.length === 1 &&
+      column?.includes("status:*") &&
+      column.every((name) => name.startsWith(statusPrefix))
+    ) {
+      return wrapStatuses(columns[0] ?? [], width, maxLines);
+    }
+    const fitted = _fitLine(columns, config.gap, theme, width);
     return fitted ? [fitted] : [];
   });
 }
@@ -134,6 +141,31 @@ function _cleanStatus(text: string | undefined): ItemValue | undefined {
     .replace(/ +/gu, " ")
     .trim();
   return clean ? { text: clean } : undefined;
+}
+
+/** Keep readings intact when possible, and never carry a separator onto a new row. */
+function wrapStatuses(parts: Part[], width: number, maxLines: number): string[] {
+  const lines: string[] = [];
+  for (const part of parts) {
+    const last = lines.at(-1);
+    if (last && visibleWidth(last + part.separator + part.text) <= width) {
+      lines[lines.length - 1] = last + part.separator + part.text;
+      continue;
+    }
+    if (lines.length === maxLines) {
+      lines[maxLines - 1] = truncateToWidth(`${last}${part.separator}${part.text}`, width, "...");
+      break;
+    }
+    const rows = visibleWidth(part.text) > width ? wrapTextWithAnsi(part.text, width) : [part.text];
+    for (const row of rows) {
+      if (lines.length === maxLines) {
+        lines[maxLines - 1] = truncateToWidth(`${lines[maxLines - 1]}...`, width, "...");
+        return lines;
+      }
+      lines.push(truncateToWidth(row, width, "..."));
+    }
+  }
+  return lines;
 }
 
 function _joinColumn(column: readonly Part[]): string {

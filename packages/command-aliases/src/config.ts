@@ -6,7 +6,7 @@ export const MANAGEMENT_COMMAND = "command-aliases";
 
 const ALIAS_NAME = /^[^\s/]+$/;
 const TARGET_COMMAND = /^[^\s/]+(?:\s+[\s\S]+)?$/;
-const KNOWN_TOP_KEYS = new Set(["$schema", "aliases"]);
+const KNOWN_TOP_KEYS = new Set(["$schema", "aliases", "defaults"]);
 const KNOWN_ENTRY_KEYS = new Set(["target", "description"]);
 
 export type AliasEntry = {
@@ -18,10 +18,14 @@ export type Aliases = Map<string, AliasEntry>;
 
 export type Config = {
   aliases: Aliases;
+  defaults: boolean;
+  disabled: Set<string>;
 };
 
 export const defaultConfig: Config = {
   aliases: new Map(),
+  defaults: true,
+  disabled: new Set(),
 };
 
 /**
@@ -185,6 +189,8 @@ export function loadConfig(paths: string | readonly string[] = resolveConfigPath
   warnings: string[];
 } {
   const aliases: Aliases = new Map();
+  const disabled = new Set<string>();
+  let defaults = defaultConfig.defaults;
   const warnings: string[] = [];
   const files = resolveConfigPaths(paths);
   for (const path of files) {
@@ -214,6 +220,11 @@ export function loadConfig(paths: string | readonly string[] = resolveConfigPath
         warnings.push(`unknown setting ${JSON.stringify(key)} in ${path}`);
       }
     }
+    if (typeof record.defaults === "boolean") {
+      defaults = record.defaults;
+    } else if (record.defaults !== undefined) {
+      warnings.push(`"defaults" in ${path} must be true or false`);
+    }
     const entries = record.aliases;
     if (entries === undefined) {
       continue;
@@ -232,11 +243,17 @@ export function loadConfig(paths: string | readonly string[] = resolveConfigPath
         warnings.push(`skipped alias ${JSON.stringify(key)}: "/${MANAGEMENT_COMMAND}" is reserved`);
         continue;
       }
+      if (value === false) {
+        aliases.delete(alias);
+        disabled.add(alias);
+        continue;
+      }
       const parsed = parseEntry(key, value, warnings);
       if (parsed) {
+        disabled.delete(alias);
         aliases.set(alias, parsed);
       }
     }
   }
-  return { config: { aliases }, warnings };
+  return { config: { aliases, defaults, disabled }, warnings };
 }

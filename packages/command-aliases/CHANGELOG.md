@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
+### Changed
+
+- Added eight default shortcuts including `/exit`, `/clear` and `/effort`. Existing commands take precedence. Set `defaults` or individual alias values to `false` to disable them.
+- Warn when a configured alias targets an unknown command.
+- Added a demo and examples for plan mode, model switching, usage, subagent tasks and Advisor Flow.
+- Changed the license from MIT to GPL-3.0-or-later.
+
 ## [0.3.1] - 2026-12-11
 
 ### Fixed
@@ -46,6 +55,7 @@
 - Run slash commands, including built-in commands, through aliases set in `~/.pi/agent/command-aliases.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/command-aliases
+[0.4.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-command-aliases@0.4.0/packages/command-aliases
 [0.3.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-command-aliases@0.3.1/packages/command-aliases
 [0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-command-aliases@0.3.0/packages/command-aliases
 [0.2.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-command-aliases@0.2.0/packages/command-aliases

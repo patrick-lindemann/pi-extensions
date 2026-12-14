@@ -1,0 +1,14 @@
+{
+  "aliases": ["fast", "strong"],
+  "presets": {
+    "daily": {
+      "fast": { "provider": "anthropic", "model": "claude-haiku-4-5" },
+      "strong": { "provider": "anthropic", "model": "claude-sonnet-4-6" }
+    },
+    "review": {
+      "extends": "daily",
+      "strong": { "provider": "openai-codex", "model": "gpt-6.1-terra", "effort": "high" }
+    }
+  },
+  "providerPresets": { "default": "daily" }
+}

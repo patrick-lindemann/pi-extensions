@@ -111,7 +111,13 @@ const tokens =
 
 /** Reads each built-in item with the same rules as pi's footer. Undefined means pi would not show the item. */
 export const itemReaders = {
-  cwd: ({ state, style }: ItemInput) => _text(formatCwd(state.ctx.sessionManager.getCwd(), style.style ?? "home")),
+  cwd: ({ state, style }: ItemInput) =>
+    _text(
+      formatCwd(
+        state.ctx.sessionManager.getCwd(),
+        style.style === "full" || style.style === "name" ? style.style : "home",
+      ),
+    ),
   branch: ({ state }: ItemInput) => _text(state.footerData.getGitBranch() ?? undefined),
   sessionName: ({ state }: ItemInput) => _text(state.ctx.sessionManager.getSessionName()),
   input: tokens("input"),
@@ -128,10 +134,20 @@ export const itemReaders = {
     _text(stats.cost || _isSubscription(state) ? stats.cost.toFixed(style.decimals ?? 3) : undefined),
   subscription: ({ state }: ItemInput) => _text(_isSubscription(state) ? "sub" : undefined),
   context: ({ state, stats, style, contextColors }: ItemInput): ItemValue => {
-    const window = formatTokens(stats.context?.contextWindow ?? state.ctx.model?.contextWindow ?? 0);
+    const size = stats.context?.contextWindow ?? state.ctx.model?.contextWindow ?? 0;
+    const window = formatTokens(size);
+    const color = _contextColor(stats, contextColors);
+    const tokens = stats.context?.tokens;
+    if (style.style === "tokens") {
+      return { text: `${tokens == null ? "?" : formatTokens(tokens)}/${window}`, color };
+    }
+    if (style.style === "remaining") {
+      return { text: `${tokens == null || !size ? "?" : formatTokens(Math.max(0, size - tokens))} left`, color };
+    }
     // Pi shows `?` only for an explicitly unknown percentage (null). Without any context usage it shows 0.0%.
     const percent = stats.context?.percent !== null ? (stats.context?.percent ?? 0).toFixed(style.decimals ?? 1) : "?";
-    return { text: `${percent === "?" ? "?" : `${percent}%`}/${window}`, color: _contextColor(stats, contextColors) };
+    const share = percent === "?" ? "?" : `${percent}%`;
+    return { text: style.style === "compact" ? share : `${share}/${window}`, color };
   },
   // Pi colors the marker together with the context value.
   auto: ({ state, stats, contextColors }: ItemInput): ItemValue | undefined =>
@@ -143,7 +159,11 @@ export const itemReaders = {
         ? state.ctx.model.provider
         : undefined,
     ),
-  model: ({ state }: ItemInput) => _text(state.ctx.model?.id || "no-model"),
+  model: ({ state, style }: ItemInput) => {
+    const model = state.ctx.model;
+    const name = style.style === "name" ? model?.name?.replace(/\p{Cc}/gu, "").trim() : undefined;
+    return _text(name || model?.id || "no-model");
+  },
   thinking: ({ state }: ItemInput) =>
     _text(
       state.ctx.model?.reasoning ? (state.thinkingLevel === "off" ? "thinking off" : state.thinkingLevel) : undefined,

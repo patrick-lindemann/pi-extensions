@@ -155,6 +155,12 @@ export function renderEntry(entry: PanelEntry, theme: PanelTheme, width: number)
   if (entry.snapshot.balances.length) {
     lines.push("");
   }
+  for (const detail of entry.snapshot.details ?? []) {
+    lines.push(`${detail.label}: ${theme.bold(detail.value)}`);
+  }
+  if (entry.snapshot.details?.length) {
+    lines.push("");
+  }
   const updated = `Updated ${new Date(entry.snapshot.fetchedAt).toLocaleTimeString()}`;
   lines.push(theme.fg("dim", entry.loading ? `${updated} · refreshing…` : updated));
   if (entry.error && !entry.loading) {

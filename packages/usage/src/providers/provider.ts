@@ -1,8 +1,28 @@
+import { createHash } from "node:crypto";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { Snapshot, WindowSpec } from "../usage.ts";
+import { readRecord, readString, type Snapshot, type WindowSpec } from "../usage.ts";
 
 /** Pi data a provider can use to authenticate: a model of the provider to read and the registry that holds its credentials. */
 export type ProviderContext = Pick<ExtensionContext, "model" | "modelRegistry">;
+
+/** Resolved Pi credential for a model. */
+export interface ModelAuth {
+  token: string;
+  /** True for Pi OAuth, false for API key or non-OAuth, undefined when the registry did not report auth mode. */
+  isOAuth?: boolean;
+  /** Provider-resolved base URL when Pi supplies one. */
+  baseUrl?: string;
+}
+
+/** HTTP error carrying its numeric status so callers can distinguish auth rejections from transient failures. */
+export class HttpStatusError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(status === 429 ? "Rate-limited (HTTP 429)" : `HTTP ${status}`);
+    this.status = status;
+  }
+}
 
 /** Reads subscription quota or account balance for a family of Pi providers. */
 export abstract class UsageProvider {
@@ -26,6 +46,15 @@ export abstract class UsageProvider {
    */
   matches(providerId: string): boolean {
     return providerId === this.id;
+  }
+
+  /**
+   * Computes a non-secret fingerprint for the active account without making network requests.
+   * Returns a string when an account is identified, null when no credentials are configured, or undefined when the
+   * account cannot be determined (for example an expired OAuth session before reauthentication).
+   */
+  async resolveAccountKey(_ctx: ProviderContext): Promise<string | null | undefined> {
+    return undefined;
   }
 
   /**
@@ -74,6 +103,10 @@ export abstract class HttpUsageProvider extends UsageProvider {
     return token ? { headers: { Authorization: `Bearer ${token}` } } : undefined;
   }
 
+  async resolveAccountKey(ctx: ProviderContext): Promise<string | null | undefined> {
+    return await resolveModelAccountKey(ctx);
+  }
+
   async fetchUsage(ctx: ProviderContext, endpoints?: readonly string[]): Promise<Snapshot | undefined> {
     const auth = await this.authorize(ctx);
     if (!auth) {
@@ -89,7 +122,7 @@ export abstract class HttpUsageProvider extends UsageProvider {
           return snapshot;
         }
       } catch (error) {
-        if (index === urls.length - 1) {
+        if (index === urls.length - 1 || _isAuthStatusError(error)) {
           throw error;
         }
       }
@@ -118,9 +151,40 @@ export async function fetchJson(
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) {
-    throw new Error(response.status === 429 ? "Rate-limited (HTTP 429)" : `HTTP ${response.status}`);
+    throw new HttpStatusError(response.status);
   }
   return await response.json();
+}
+
+/**
+ * Reads the credential and auth mode that Pi uses for the model.
+ * Returns undefined when no credential is configured. Throws when Pi reports a credential or refresh error such as an
+ * expired OAuth session.
+ */
+export async function readModelAuth(ctx: ProviderContext): Promise<ModelAuth | undefined> {
+  if (!ctx.model) {
+    return undefined;
+  }
+  const auth = await ctx.modelRegistry.getApiKeyAndHeaders(ctx.model);
+  if (!auth.ok) {
+    const message = readString(auth.error);
+    if (message && !/^no api key found\b/iu.test(message)) {
+      throw new Error(message);
+    }
+    return undefined;
+  }
+  const token = _extractToken(auth);
+  if (!token) {
+    return undefined;
+  }
+  const isOAuth = ctx.modelRegistry.isUsingOAuth?.(ctx.model);
+  const rawBaseUrl = "baseUrl" in auth ? readString((auth as { baseUrl?: unknown }).baseUrl) : undefined;
+  const modelBaseUrl = "baseUrl" in ctx.model ? readString((ctx.model as { baseUrl?: unknown }).baseUrl) : undefined;
+  return {
+    token,
+    ...(isOAuth === undefined ? {} : { isOAuth }),
+    ...((rawBaseUrl ?? modelBaseUrl) ? { baseUrl: rawBaseUrl ?? modelBaseUrl } : {}),
+  };
 }
 
 /**
@@ -129,16 +193,66 @@ export async function fetchJson(
  * @returns The token, or undefined if the model has no usable credential.
  */
 export async function readModelToken(ctx: ProviderContext): Promise<string | undefined> {
-  if (!ctx.model) {
+  return (await readModelAuth(ctx))?.token;
+}
+
+/** Computes a SHA-256 fingerprint for an account identifier or secret without storing raw credentials. */
+export function hashAccount(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+/** Reads a stable account claim from a JWT access token so OAuth refreshes keep the same account fingerprint. */
+export function readJwtAccount(token: string): string | undefined {
+  const segment = token.split(".")[1];
+  if (!segment) {
     return undefined;
   }
-  const auth = await ctx.modelRegistry.getApiKeyAndHeaders(ctx.model);
-  if (!auth.ok) {
+  try {
+    const payload = readRecord(JSON.parse(Buffer.from(segment, "base64url").toString("utf8")));
+    if (!payload) {
+      return undefined;
+    }
+    const openaiAuth = readRecord(payload["https://api.openai.com/auth"]);
+    return (
+      readString(openaiAuth?.chatgpt_account_id) ??
+      readString(payload.sub) ??
+      readString(payload.email) ??
+      readString(payload.user_id)
+    );
+  } catch {
     return undefined;
   }
+}
+
+/**
+ * Computes a local account fingerprint from Pi's model credentials without making network calls.
+ * Returns null when no credentials are configured, or undefined when resolving credentials throws (such as expired OAuth).
+ */
+export async function resolveModelAccountKey(ctx: ProviderContext): Promise<string | null | undefined> {
+  try {
+    const auth = await readModelAuth(ctx);
+    if (!auth) {
+      return null;
+    }
+    const mode = auth.isOAuth === true ? "oauth" : auth.isOAuth === false ? "key" : "token";
+    const claim = readJwtAccount(auth.token);
+    return hashAccount(`${mode}:${claim ?? auth.token}`);
+  } catch {
+    return undefined;
+  }
+}
+
+function _extractToken(auth: {
+  apiKey?: string;
+  headers?: Record<string, string | null | undefined>;
+}): string | undefined {
   if (auth.apiKey) {
     return auth.apiKey;
   }
   const header = auth.headers?.Authorization ?? auth.headers?.authorization;
   return typeof header === "string" && header.startsWith("Bearer ") ? header.slice(7) : undefined;
+}
+
+function _isAuthStatusError(error: unknown): boolean {
+  return error instanceof HttpStatusError && (error.status === 401 || error.status === 403);
 }

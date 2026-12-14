@@ -182,6 +182,7 @@ test("loadConfig returns the defaults for a missing file", () => {
 test("loadConfig reads grouped keys and reports invalid or unknown ones", () => {
   const values = {
     model: "alias/fast",
+    fallbackToSessionModel: false,
     maxTokens: 128,
     prompt: "One sentence.",
     triggers: {
@@ -399,7 +400,7 @@ test("/recap sends only the conversation and saves the recap without changing th
     maxTokens: 1024,
     sessionId: "s1",
   });
-  assert.match(JSON.stringify(requests[0].context.messages.at(-1)), /The user stepped away/);
+  assert.match(JSON.stringify(requests[0].context.messages.at(-1)), /The user stepped away.*user's language/);
   assert.deepEqual(appendEntry.mock.calls[0].arguments, [
     "session-recap",
     { text: "Building the parser. Next: tests.", model: "alias/team/fast" },
@@ -444,6 +445,31 @@ test("falls back to the session model on error or length truncation and reports 
   assert.equal(retried.requests.length, 2);
   assert.match(String(retried.notify.mock.calls[0].arguments[0]), /hit the output token limit/);
   assert.deepEqual(retried.widgets.get("session-recap"), ["Recap: Recovered recap.", ""]);
+});
+
+test("a failed side model can skip fallback without recording a recap", async () => {
+  const fast = { provider: "alias", id: "fast" };
+  const run = startExtension(
+    { model: "alias/fast", fallbackToSessionModel: false },
+    {
+      models: [sessionModel, fast],
+      replies: [{ stopReason: "error" }],
+    },
+  );
+  await run.commands.get("recap")?.handler("", run.ctx);
+  assert.deepEqual(
+    run.requests.map((request) => request.model),
+    [fast],
+  );
+  assert.equal(run.appendEntry.mock.callCount(), 0);
+  assert.match(run.notify.mock.calls[0].arguments[0], /skipping/);
+});
+
+test("expands project locally without interpreting placeholders in the recap", async () => {
+  const run = startExtension({ display: { format: "{project}: {text}" } }, { replies: [{ text: "Fix {project}" }] });
+  await run.commands.get("recap")?.handler("", { ...run.ctx, cwd: join("work", "shop") });
+  assert.deepEqual(run.widgets.get("session-recap"), ["shop: Fix {project}", ""]);
+  assert.doesNotMatch(JSON.stringify(run.requests[0].context), /shop/);
 });
 
 test("reports a failed request with the session model as an error", async () => {

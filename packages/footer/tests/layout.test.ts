@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -16,6 +16,7 @@ const theme = _readTheme();
 
 interface MockModel {
   id: string;
+  name?: string;
   provider: string;
   api?: string;
   reasoning: boolean;
@@ -27,7 +28,7 @@ interface Scenario {
   branchEntries?: unknown[];
   projectedMessages?: unknown[];
   model: MockModel | undefined;
-  context: { percent: number | null; contextWindow: number } | undefined;
+  context: { percent: number | null; contextWindow: number; tokens?: number | null } | undefined;
   thinkingLevel?: string;
   autoCompact?: boolean;
   subscription?: boolean;
@@ -341,11 +342,72 @@ test("falls back to pi's footer for a missing configuration and skips invalid pa
     'Line 2 must be a list of columns, for example [["cwd", "branch"]]. It is skipped.',
     'Line 3 has an unknown item "status:". It is skipped.',
     '`items` has an unknown item "nope". It is skipped.',
-    "`items.cwd`.style is only for cwd, with one of home, full, name. It is skipped.",
+    "`items.cwd`.style must be one of home, full, name. It is skipped.",
     "`items.model`.format must contain {value}. It is skipped.",
     '`items.model`.color has the unknown color "#12345". It is skipped.',
     "`items.model`.priority must be a number. It is skipped.",
   ]);
+});
+
+test("formats used and remaining context tokens, compact percent and model display names", () => {
+  const scenario: Scenario = {
+    ...scenarios["busy session"],
+    model: { ...reasoningModel, name: "My model" },
+    context: { tokens: 50000, percent: 25, contextWindow: 200000 },
+  };
+  const render = (style: string) =>
+    _render(
+      { lines: [[["model", "context"]]], items: { model: { style: "name" }, context: { style, decimals: 0 } } },
+      60,
+      { scenario },
+    );
+  assert.deepEqual(render("tokens"), ["My model 50k/200k"]);
+  assert.deepEqual(render("remaining"), ["My model 150k left"]);
+  assert.deepEqual(render("compact"), ["My model 25%"]);
+  scenario.context = { tokens: null, percent: null, contextWindow: 200000 };
+  scenario.model = reasoningModel;
+  assert.deepEqual(render("tokens"), ["claude-opus-5-5 ?/200k"]);
+  assert.deepEqual(render("remaining"), ["claude-opus-5-5 ? left"]);
+});
+
+test("wraps whole statuses, then long colored readings within the configured row limit", () => {
+  const scenario: Scenario = {
+    ...scenarios["busy session"],
+    statuses: [
+      ["a", "one"],
+      ["b", "two"],
+      ["c", "three"],
+    ],
+  };
+  const layout = { lines: [[["status:*"]]], items: { "status:*": { maxLines: 2 } } };
+  assert.deepEqual(_render(layout, 7, { scenario }), ["one two", "three"]);
+  scenario.statuses = [["a", theme.fg("accent", "one two three four five")]];
+  const rows = _render(layout, 7, { scenario });
+  assert.equal(rows.length, 2);
+  assert.match(rows[1], /\.\.\.$/);
+  assert.equal(parseConfig({ items: { "status:*": { maxLines: 0 } } }).warnings.length, 1);
+});
+
+test("the compact example keeps model, context, mode and limits in narrow panes", async () => {
+  const layout = JSON.parse(await readFile(new URL("../examples/compact.json", import.meta.url), "utf8"));
+  const scenario: Scenario = {
+    ...scenarios["busy session"],
+    cwd: "/work/subscription-reporting",
+    gitBranch: "fix/duplicate-receipts",
+    model: reasoningModel,
+    context: { percent: 14, contextWindow: 200000 },
+    statuses: [
+      ["mode", "⏸ plan"],
+      ["pi-usage.quota", "38%/5h ↺2h 61%/wk ↺3d"],
+      ["pi-usage.tps", "58 tok/s"],
+      ["other", "2 subagents"],
+    ],
+  };
+  for (const width of [40, 60, 80]) {
+    const rows = _render(layout, width, { scenario });
+    assert.match(rows[0] ?? "", /14%\/200k claude-opus-5-5/);
+    assert.match(rows[1] ?? "", /plan 38%\/5h ↺2h 61%\/wk ↺3d/);
+  }
 });
 
 test("colors the context value and the auto marker by contextColors", () => {

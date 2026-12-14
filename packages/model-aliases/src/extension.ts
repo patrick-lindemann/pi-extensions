@@ -1,10 +1,11 @@
 import {
   type ExtensionAPI,
   type ExtensionContext,
+  type ExtensionVirtualModel,
   isToolCallEventType,
   type ModelRouteRequest,
 } from "@earendil-works/pi-coding-agent";
-import { applyDefaultAlias, loadAgents, type Owner } from "./agents.ts";
+import { agentAlias, applyDefaultAlias, findAgent, loadAgents, type Owner } from "./agents.ts";
 import {
   ALIAS_PROVIDER,
   AUTO,
@@ -112,6 +113,35 @@ export async function routeAlias(
   return { model, thinkingLevel: target.effort ?? request.thinkingLevel };
 }
 
+function registerAlias(pi: ExtensionAPI, id: string, route: ExtensionVirtualModel["route"]): void {
+  pi.registerVirtualModel({ provider: ALIAS_PROVIDER, id, name: `Alias ${id}`, thinkingLevels: EFFORTS, route });
+}
+
+// pi-subagents resolves the model in a child registry before session_start. A detached
+// runner can host several children, so none of them should claim the orchestrator's slot.
+export function registerSubagent(pi: ExtensionAPI): void {
+  const parentId = process.env.PI_SUBAGENT_PARENT_SESSION;
+  const parent = (globalThis as { [OWNER_KEY]?: Owner })[OWNER_KEY];
+  const preset = parent ? parent.presetInEffect()?.id : parentId && process.env[`PI_MODEL_ALIASES_PRESET_${parentId}`];
+  let config = parent?.getConfig() ?? loadConfig().config;
+  if (!parent) {
+    pi.on("session_start", (_event, ctx) => {
+      config = loadConfig(resolveConfigPaths(undefined, ctx.cwd, ctx.isProjectTrusted())).config;
+    });
+  }
+  for (const id of config.aliases) {
+    registerAlias(pi, id, (request, ctx) => {
+      if (!config.aliases.includes(id)) {
+        throw new Error(`pi-model-aliases: alias "${id}" is not enabled in the child session.`);
+      }
+      if (preset && !config.presets.has(preset)) {
+        throw new Error(`pi-model-aliases: parent preset "${preset}" is missing from the child configuration.`);
+      }
+      return routeAlias(config, preset, id, request, ctx);
+    });
+  }
+}
+
 /**
  * Registers the aliases as virtual models, the `/model-aliases` command and the hooks that give
  * subagents an alias and tell the main session about the aliases. Reads global `model-aliases.json`
@@ -119,6 +149,10 @@ export async function routeAlias(
  * project is trusted.
  */
 export function registerExtension(pi: ExtensionAPI, paths?: string | readonly string[]): void {
+  if (process.env.PI_SUBAGENT_RUNNER_PID === String(process.pid)) {
+    registerSubagent(pi);
+    return;
+  }
   let { config, warnings } = loadConfig(resolveConfigPaths(paths));
   const global = globalThis as { [OWNER_KEY]?: Owner };
 
@@ -128,16 +162,31 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
     }
   });
 
-  // Subagent sessions load this extension again in the same process and share the model runtime.
-  // Only the first instance, in the orchestrator's session, registers the aliases and the command,
-  // and holds the applied preset. The other instances read the preset through the shared owner.
+  // @tintinweb/pi-subagents shares the parent's registry. Registering again here would
+  // replace the parent's routes with closures bound to a short-lived child.
   if (global[OWNER_KEY] !== undefined) {
     return;
   }
   let applied: string | undefined;
   let session: ExtensionContext | undefined;
   let anchorProvider: string | undefined;
+  let childPresetKey: string | undefined;
+  let usesAgentNicknames = false;
   const registeredAliases = new Set<string>();
+
+  // Detached runners inherit the environment at launch and identify their parent by
+  // session ID. Pass only the preset name. The child reads its own trusted config.
+  function syncChildPreset(): void {
+    if (!childPresetKey) {
+      return;
+    }
+    const preset = selectPreset(config, applied, anchorProvider ?? resolveAnchorProvider())?.id;
+    if (preset) {
+      process.env[childPresetKey] = preset;
+    } else {
+      delete process.env[childPresetKey];
+    }
+  }
 
   // The anchor is the physical provider that picks the preset while an alias is the selected model.
   // It follows the session's physical model, else the last one seen or recorded on the branch, else
@@ -165,13 +214,9 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
       if (registeredAliases.has(alias)) {
         continue;
       }
-      pi.registerVirtualModel({
-        provider: ALIAS_PROVIDER,
-        id: alias,
-        name: `Alias ${alias}`,
-        thinkingLevels: EFFORTS,
-        route: (request, ctx) => routeAlias(config, applied, alias, request, ctx, resolveAnchorProvider(ctx)),
-      });
+      registerAlias(pi, alias, (request, ctx) =>
+        routeAlias(config, applied, alias, request, ctx, resolveAnchorProvider(ctx)),
+      );
       registeredAliases.add(alias);
     }
   }
@@ -183,7 +228,44 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
 
   syncVirtualModels(config.aliases);
 
-  const SUBCOMMANDS = ["show", "list", "use"] as const;
+  const SUBCOMMANDS = ["show", "list", "use", "explain"] as const;
+
+  function describeTarget(preset: string, alias: string): string {
+    const target = findTarget(config, preset, alias);
+    if (target) {
+      return formatTarget(target);
+    }
+    return config.onMissingAlias === "error" ? "error (unmapped alias)" : "session's model (no preset sets this alias)";
+  }
+
+  function explainAgent(ctx: ExtensionContext, name: string): void {
+    if (!name) {
+      ctx.ui.notify("Usage: /model-aliases explain <agent>", "warning");
+      return;
+    }
+    const agent = findAgent(loadAgents(ctx.cwd, ctx.isProjectTrusted()), name);
+    const lines = [`Agent: ${name}`, `Source: ${agent?.path ?? "no matching enabled agent file"}`];
+    const preset = selectPreset(config, applied, resolveAnchorProvider(ctx));
+    const modelAlias = agent?.model?.match(/^alias\/([^:]+)/)?.[1];
+    const alias = modelAlias ?? (usesAgentNicknames ? undefined : agentAlias(agent, config));
+    if (usesAgentNicknames && agent?.model === "inherit") {
+      lines.push("Inherits the parent model.");
+    } else if (agent?.model !== undefined && !modelAlias) {
+      lines.push(`Pinned model: ${agent.model}. The model pin overrides aliases.`);
+    } else if (!preset || !alias) {
+      lines.push(!preset ? "No preset applies. No model override." : "No agent or default alias. No model override.");
+    } else {
+      lines.push(
+        `Alias: ${alias}${modelAlias || agent?.alias === alias ? "" : " (default)"}`,
+        `Preset: ${preset.id}`,
+        `Target: ${describeTarget(preset.id, alias)}`,
+        modelAlias
+          ? "A subagent run can override this model."
+          : "An explicit model in the Agent call takes precedence.",
+      );
+    }
+    ctx.ui.notify(lines.join("\n"), "info");
+  }
 
   function showActivePreset(ctx: ExtensionContext): void {
     const provider = resolveAnchorProvider(ctx);
@@ -193,10 +275,7 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
       ctx.ui.notify(`${detail} Presets: ${[...config.presets.keys()].join(", ")}`, "info");
       return;
     }
-    const lines = config.aliases.map((alias) => {
-      const target = findTarget(config, selected.id, alias);
-      return `  ${alias}: ${target ? formatTarget(target) : "session's model (no preset sets this alias)"}`;
-    });
+    const lines = config.aliases.map((alias) => `  ${alias}: ${describeTarget(selected.id, alias)}`);
     const source =
       applied !== undefined
         ? "applied"
@@ -217,7 +296,7 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
       const summary = config.aliases
         .map((alias) => {
           const target = findTarget(config, id, alias);
-          return `${alias}=${target ? formatTarget(target) : "session"}`;
+          return `${alias}=${target ? formatTarget(target) : config.onMissingAlias}`;
         })
         .join(", ");
       return `  ${id}${marker}: ${summary}`;
@@ -226,7 +305,7 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
   }
 
   pi.registerCommand("model-aliases", {
-    description: "Inspect or switch model alias presets: /model-aliases [show | list | use <preset|auto>]",
+    description: "Inspect model aliases: /model-aliases [show | list | use <preset|auto> | explain <agent>]",
     getArgumentCompletions: (prefix) => {
       const trimmed = prefix.trimStart();
       if (!trimmed.includes(" ")) {
@@ -254,6 +333,10 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
         return;
       }
       const [sub, ...rest] = trimmed.split(/\s+/);
+      if (sub === "explain") {
+        explainAgent(ctx, rest.join(" "));
+        return;
+      }
       if (sub === "use") {
         const id = rest.join(" ");
         if (!id) {
@@ -265,11 +348,15 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
           return;
         }
         applied = id === AUTO ? undefined : id;
+        syncChildPreset();
         pi.appendEntry(PRESET_ENTRY, applied === undefined ? {} : { preset: applied });
         showActivePreset(ctx);
         return;
       }
-      ctx.ui.notify(`Unknown subcommand "${sub}". Usage: /model-aliases [show | list | use <preset|auto>]`, "error");
+      ctx.ui.notify(
+        `Unknown subcommand "${sub}". Usage: /model-aliases [show | list | use <preset|auto> | explain <agent>]`,
+        "error",
+      );
     },
   });
 
@@ -283,6 +370,7 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
       ctx.ui.notify(`pi-model-aliases: preset "${stored}" of this session no longer exists`, "warning");
     }
     anchorProvider = ctx.model && !isVirtualModel(ctx.model) ? ctx.model.provider : findBranchAnchorProvider(ctx);
+    syncChildPreset();
   };
 
   pi.on("model_select", (event) => {
@@ -291,10 +379,19 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
     } else if (event.previousModel && !isVirtualModel(event.previousModel)) {
       anchorProvider = event.previousModel.provider;
     }
+    syncChildPreset();
   });
 
   pi.on("session_start", (_event, ctx) => {
     session = ctx;
+    const tools = pi.getAllTools();
+    const hasSubagent = tools.some((tool) => tool.name === "subagent" || tool.name === "subagents_enable");
+    // pi-subagents uses alias: for agent nicknames. Only the Agent tool uses it for models.
+    usesAgentNicknames = hasSubagent && !tools.some((tool) => tool.name === "Agent");
+    if (childPresetKey) {
+      delete process.env[childPresetKey];
+    }
+    childPresetKey = hasSubagent ? `PI_MODEL_ALIASES_PRESET_${ctx.sessionManager.getSessionId()}` : undefined;
     const trusted = ctx.isProjectTrusted();
     if (paths === undefined) {
       const loaded = loadConfig(resolveConfigPaths(undefined, ctx.cwd, trusted));
@@ -304,8 +401,13 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
     }
     restore(ctx);
     const problems = [...warnings];
-    for (const [name, agent] of loadAgents(ctx.cwd, trusted)) {
-      if (agent.alias !== undefined && !config.aliases.includes(agent.alias)) {
+    for (const [name, agent] of usesAgentNicknames ? [] : loadAgents(ctx.cwd, trusted)) {
+      if (!agent.enabled) {
+        continue;
+      }
+      if (agent.alias !== undefined && agent.model !== undefined) {
+        problems.push(`agent ${name} (${agent.path}): model: ${agent.model} overrides alias: ${agent.alias}`);
+      } else if (agent.alias !== undefined && !config.aliases.includes(agent.alias)) {
         const fallback = config.defaultAlias ? `, so it uses ${config.defaultAlias}` : "";
         problems.push(`agent ${name} (${agent.path}): alias "${agent.alias}" is not one of the aliases${fallback}`);
       }
@@ -362,6 +464,11 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
         .replaceAll("{defaultAlias}", config.defaultAlias ?? "");
       return;
     }
+    if (usesAgentNicknames) {
+      sections[PROMPT_SECTION] =
+        `Model aliases: ${aliases.join(", ")}. Use model "alias/<name>" for a subagent model override.`;
+      return;
+    }
     const fallback = config.defaultAlias
       ? ` Without a model, a subagent uses its agent file's alias, else ${config.defaultAlias}.`
       : "";
@@ -376,6 +483,9 @@ export function registerExtension(pi: ExtensionAPI, paths?: string | readonly st
       pi.unregisterVirtualModel(ALIAS_PROVIDER, alias);
     }
     registeredAliases.clear();
+    if (childPresetKey) {
+      delete process.env[childPresetKey];
+    }
     delete global[OWNER_KEY];
   });
 }

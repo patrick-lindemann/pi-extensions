@@ -1,8 +1,8 @@
 {
   "name": "@patrick-lindemann/pi-abort-edit",
-  "version": "0.2.1",
-  "description": "Return an aborted Pi prompt to the editor on Esc and rewind the interrupted turn from the active chat",
-  "license": "MIT",
+  "version": "0.2.2",
+  "description": "Press Esc to cancel a Pi run and restore your last prompt to the editor. By default, you can rewind until Pi starts replying or calls a tool.",
+  "license": "GPL-3.0-or-later",
   "author": "Patrick Lindemann <45126533+patrick-lindemann@users.noreply.github.com>",
   "homepage": "https://github.com/patrick-lindemann/pi-extensions/tree/main/packages/abort-edit#readme",
   "bugs": {
@@ -25,7 +25,7 @@
     "pi-package",
     "pi",
     "pi-extension",
-    "extension",
+    "pi-coding-agent",
     "abort",
     "cancel",
     "esc",
@@ -33,15 +33,17 @@
     "edit",
     "rewind",
     "undo",
-    "recall",
-    "prompt",
+    "interrupt",
+    "restore",
+    "prompt-recall",
     "editor",
     "tui"
   ],
   "pi": {
     "extensions": [
       "./src/index.ts"
-    ]
+    ],
+    "image": "https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/abort-edit/docs/demo.gif"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.2.0"

@@ -1,7 +1,7 @@
 {
   "name": "pi-extensions",
   "private": true,
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "author": "Patrick Lindemann <45126533+patrick-lindemann@users.noreply.github.com>",
   "type": "module",
   "workspaces": [
@@ -10,9 +10,11 @@
   "scripts": {
     "check": "tsc && biome check",
     "check:peers": "node scripts/check-peers.ts",
+    "check:usage-drift": "node scripts/check-usage-drift.ts",
     "format": "biome check --write",
     "test": "node --test \"packages/*/tests/*.test.ts\" \"scripts/*.test.ts\" \"tests/*.test.ts\"",
-    "release": "node scripts/release.ts"
+    "release": "node scripts/release.ts",
+    "usage:live-check": "node scripts/usage-live-check.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

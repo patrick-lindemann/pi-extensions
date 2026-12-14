@@ -12,6 +12,7 @@ const secondsPerDay = 86_400;
  * @param profile The provider's profile. Unless `display.windows` is set, the status shows the entries marked `status`.
  * @param display Resolved window order, templates, separator and color rules.
  * @param theme Pi's color formatter.
+ * @param stale Whether the last refresh failed.
  * @returns Quota text with warning colors, or undefined when no selected window is available.
  */
 export function formatQuota(
@@ -19,8 +20,10 @@ export function formatQuota(
   profile: readonly WindowSpec[],
   display: Display,
   theme: Pick<Theme, "fg" | "style">,
+  stale = false,
 ): string | undefined {
   const parts: string[] = [];
+  const marker = stale && display.staleMarker ? display.staleMarker : "";
   const ids = display.windows ?? profile.filter((spec) => spec.status).map((spec) => spec.id);
   for (const id of ids) {
     const window = snapshot?.windows.find((item) => item.id === id);
@@ -28,13 +31,20 @@ export function formatQuota(
       continue;
     }
     const short = profile.find((spec) => spec.id === id)?.short ?? id;
-    const text = _formatWindow(display.format, short, window, display.resetFormat);
+    const text = _formatWindow(display.format, short, window, display.resetFormat, marker);
+    if (!text) {
+      continue;
+    }
     const colors = display.colors;
     parts.push(
       colors ? applyColor(theme, text, ...selectColor(colors, window.usedPercent, [colors.normal, "dim"])) : text,
     );
   }
-  return parts.length ? parts.join(display.separator) : undefined;
+  if (!parts.length) {
+    return undefined;
+  }
+  const suffix = marker && !display.format.includes("{stale}") ? ` ${marker}` : "";
+  return parts.join(display.separator) + suffix;
 }
 
 /**
@@ -121,13 +131,21 @@ function _formatClock(resetAt: number, seconds: number): string {
   });
 }
 
-function _formatWindow(template: string, label: string, window: UsageWindow, resetFormat: ResetFormat): string {
+function _formatWindow(
+  template: string,
+  label: string,
+  window: UsageWindow,
+  resetFormat: ResetFormat,
+  marker: string,
+): string {
   const used = Math.round(window.usedPercent);
   const reset = formatReset(window, resetFormat);
-  return template
+  // Remove only decoration touching a missing reset. A preceding % or {stale} belongs to another field.
+  const format = reset ? template.replaceAll("{reset}", reset) : template.replace(/\s*[^\w\s{}%]*\{reset\}/gu, "");
+  return format
     .replaceAll("{percent}", String(used))
     .replaceAll("{remaining}", String(Math.max(0, 100 - used)))
     .replaceAll("{label}", label)
-    .replace(/([^\w\s]*)\s*\{reset\}/u, (_match, decoration: string) => (reset ? `${decoration}${reset}` : ""))
-    .trimEnd();
+    .replace(/(\s*)\{stale\}/gu, (_match, space: string) => (marker ? space + marker : ""))
+    .trim();
 }

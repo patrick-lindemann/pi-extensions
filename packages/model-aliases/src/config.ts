@@ -373,7 +373,9 @@ export function findGaps(config: Config): string[] {
       ? []
       : [
           `preset ${id} has no model for ${missing.join(", ")} in itself, its parents or the default preset, ` +
-            `so these aliases run on the session's model`,
+            (config.onMissingAlias === "error"
+              ? "so requests for these aliases fail"
+              : "so these aliases run on the session's model"),
         ];
   });
 }

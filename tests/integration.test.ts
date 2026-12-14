@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -853,6 +853,58 @@ test("integration: pi-plan --plan blocks powershell tool calls with the sandbox 
   assert.equal(toolResult.message.isError, true);
   const text = toolResult.message.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
   assert.match(text, /powershell cannot run in the OS sandbox/);
+});
+
+test("integration: quota warnings reach the UI but neither the next model call nor the saved session", async (t) => {
+  const cwd = createTempDir(t, "pi-int-quota-cwd-");
+  const agentDir = createTempDir(t, "pi-int-quota-agent-");
+  writeFileSync(
+    join(agentDir, "usage.json"),
+    JSON.stringify({
+      refreshIntervalSeconds: 0,
+      display: { notify: true },
+      providers: { "faux-a": { endpoints: "https://quota.example.test/usage" } },
+    }),
+  );
+  let usedPercent = 10;
+  t.mock.method(globalThis, "fetch", async () => Response.json({ fiveHour: { usedPercent } }));
+  const faux = fauxProvider({ provider: "faux-a", models: [{ id: "main" }] });
+  // Faux normally resolves an empty credential. Supply one for the HTTP quota adapter only.
+  const auth = faux.provider.auth?.apiKey;
+  assert.ok(auth);
+  t.mock.method(auth, "resolve", async () => ({ auth: { apiKey: "fixture" } }));
+  let nextRequest = "";
+  faux.setResponses([
+    fauxAssistantMessage("Done"),
+    (context) => {
+      nextRequest = JSON.stringify(context.messages);
+      return fauxAssistantMessage("Finished");
+    },
+  ]);
+  const host = await createHostSession(t, {
+    cwd,
+    agentDir,
+    extensions: [usageExtension],
+    providers: [faux],
+    model: { provider: "faux-a", id: "main" },
+    apiKeys: { "faux-a": "fixture" },
+  });
+  await waitFor(() => host.ui.statuses.get("pi-usage.quota") === "10%/5h", "initial quota");
+  usedPercent = 91;
+  await host.session.prompt("First request");
+  await waitFor(
+    () => host.ui.notifications.some((note) => note.type === "warning" && note.message.includes("91% used")),
+    "quota warning",
+  );
+  await host.session.prompt("Second request");
+  assert.match(nextRequest, /Second request/);
+  assert.doesNotMatch(nextRequest, /91% used/);
+  const file = host.sessionManager.getSessionFile();
+  assert.ok(file);
+  await host.dispose();
+  const saved = readFileSync(file, "utf8");
+  assert.match(saved, /Second request/);
+  assert.doesNotMatch(saved, /91% used/);
 });
 
 test("integration: footer renders faux token counts and usage makes no fetch calls or post-dispose timers", async (t) => {

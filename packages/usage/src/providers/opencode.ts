@@ -1,4 +1,5 @@
 import {
+  clampPercent,
   commonWindows,
   createSnapshot,
   createWindow,
@@ -14,11 +15,12 @@ import { HttpUsageProvider } from "./provider.ts";
 export class OpenCodeProvider extends HttpUsageProvider {
   readonly id = "opencode";
   readonly name = "OpenCode Go";
-  readonly endpoints = ["https://opencode.ai/zen/go/v1/usage"];
+  // Prefer the documented `/inference/go/v1/usage` path, with `/zen/go/v1/usage` as same-host fallback.
+  readonly endpoints = ["https://opencode.ai/inference/go/v1/usage", "https://opencode.ai/zen/go/v1/usage"];
   readonly windows = [showInStatus(commonWindows.fiveHour), commonWindows.weekly, commonWindows.monthly];
 
   matches(providerId: string): boolean {
-    return providerId === "opencode" || providerId === "opencode-go";
+    return providerId === "opencode" || providerId === "opencode-go" || providerId.startsWith("opencode-go-");
   }
 
   protected parse(payload: unknown) {
@@ -32,7 +34,7 @@ export class OpenCodeProvider extends HttpUsageProvider {
       const window = readRecord(usage?.[key]);
       const usedPercent = readNumber(window?.percent);
       if (usedPercent !== undefined) {
-        windows.push(createWindow(spec, usedPercent, parseDate(window?.resetsAt)));
+        windows.push(createWindow(spec, clampPercent(usedPercent), parseDate(window?.resetsAt)));
       }
     }
     return createSnapshot(windows);

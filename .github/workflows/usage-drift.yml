@@ -1,0 +1,76 @@
+name: Usage Provider Drift
+
+on:
+  schedule:
+    # Weekly on Monday at 07:00 UTC.
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Check peer compatibility with oldest and newest Pi
+        id: peers
+        continue-on-error: true
+        run: npm run check:peers
+      - name: Run automated pi-usage upstream drift check
+        id: drift
+        run: |
+          set +e
+          npm run check:usage-drift -- --output drift-report.md
+          code=$?
+          set -e
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then
+            exit "$code"
+          fi
+      - name: Sync deduplicated drift issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PEERS_OUTCOME: ${{ steps.peers.outcome }}
+          DRIFT_EXIT_CODE: ${{ steps.drift.outputs.exit_code }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          LABEL="usage-drift"
+          TITLE="pi-usage: upstream provider or Pi drift detected"
+          EXISTING=$(gh issue list --state open --label "$LABEL" --json number --jq '.[0].number // empty')
+
+          if [ "$PEERS_OUTCOME" != "success" ] || [ "$DRIFT_EXIT_CODE" = "2" ]; then
+            gh label create "$LABEL" --color "d93f0b" --description "Automated pi-usage upstream drift detection" 2>/dev/null || true
+            {
+              if [ "$PEERS_OUTCOME" != "success" ]; then
+                echo "### Peer check failed"
+                echo ""
+                echo "\`npm run check:peers\` failed against the oldest or latest Pi version. See the workflow run log."
+                echo ""
+              fi
+              if [ -f drift-report.md ]; then
+                cat drift-report.md
+              fi
+              echo ""
+              echo "Workflow run: $RUN_URL"
+            } > issue-body.md
+
+            if [ -n "$EXISTING" ]; then
+              gh issue edit "$EXISTING" --body-file issue-body.md
+            else
+              gh issue create --title "$TITLE" --label "$LABEL" --body-file issue-body.md
+            fi
+          elif [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "Automated peer and upstream drift checks passed on $RUN_URL. Close this issue once manual verification is complete."
+          fi

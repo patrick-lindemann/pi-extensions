@@ -90,12 +90,38 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
     refreshMode(ctx);
   }
 
+  function describeMode(): string {
+    if (!plan) {
+      return "Mode: build. No plan-mode restrictions.";
+    }
+    const sandbox = getSandbox();
+    const shell = config.sandbox.enabled ? PLAN_BASH : "bash";
+    const blocked = config.rules.blockedTools;
+    const available = pi.getActiveTools().includes(shell) && !blocked.includes("bash") && !blocked.includes(shell);
+    const lines = ["Mode: plan", `Writable by edit/write: ${roots.join(", ") || "none"}`];
+    if (!available || (config.sandbox.enabled && !sandbox)) {
+      lines.push("Bash: blocked or unavailable");
+    } else if (sandbox) {
+      lines.push(
+        `Bash: sandboxed (${sandbox === "seatbelt" ? "sandbox-exec" : "bubblewrap"})`,
+        `Bash network: ${config.sandbox.allowNetwork ? "allowed" : "outbound blocked"}`,
+      );
+    } else {
+      lines.push("Bash: unsandboxed (writes and network unrestricted by the sandbox)");
+    }
+    if (blocked.length) {
+      lines.push(`Blocked tools: ${blocked.join(", ")}`);
+    }
+    lines.push("Subagents and your ! commands do not inherit plan mode.");
+    return lines.join("\n");
+  }
+
   pi.registerFlag("plan", { description: "Start in plan mode", type: "boolean", default: false });
   pi.registerCommand("mode", {
-    description: "Toggle mode or switch directly (/mode [plan|build])",
+    description: "Toggle, switch or inspect mode (/mode [plan|build|status])",
     getArgumentCompletions(prefix) {
       const lower = prefix.trim().toLowerCase();
-      const items = ["plan", "build"]
+      const items = ["plan", "build", "status"]
         .filter((name) => name.startsWith(lower))
         .map((name) => ({ value: name, label: name }));
       return items.length ? items : null;
@@ -115,7 +141,11 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
         return;
       }
       if (ctx.hasUI) {
-        ctx.ui.notify("Usage: /mode [plan|build]", "warning");
+        if (target === "status") {
+          ctx.ui.notify(describeMode(), "info");
+        } else {
+          ctx.ui.notify("Usage: /mode [plan|build|status]", "warning");
+        }
       }
     },
   });

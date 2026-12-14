@@ -12,6 +12,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { loadConfig, selectPreset } from "../src/config.ts";
 import { registerExtension, routeAlias } from "../src/extension.ts";
+import registerSubagent from "../src/subagent.ts";
 
 const CONFIG = {
   defaultAlias: "balanced",
@@ -100,6 +101,7 @@ function startExtension(
     cwd?: string;
     model?: Model<Api>;
     defaultProvider?: string;
+    tools?: string[];
   } = {},
 ) {
   const agentDir = makeAgentDir(t, config, agents);
@@ -123,6 +125,7 @@ function startExtension(
     registerCommand: (name: string, command: unknown) => commands.set(name, command as TestCommand),
     appendEntry: (customType: string, data: unknown) => entries.push({ type: "custom", customType, data }),
     getSettings: () => ({ defaultProvider: options.defaultProvider }),
+    getAllTools: () => (options.tools ?? []).map((name) => ({ name })),
   } as unknown as ExtensionAPI);
   const notify = mock.fn();
   const ctx = makeContext("claude-code", undefined, {
@@ -130,7 +133,7 @@ function startExtension(
     cwd,
     isProjectTrusted: () => options.trusted ?? true,
     ui: { notify },
-    sessionManager: { getBranch: () => entries },
+    sessionManager: { getBranch: () => entries, getSessionId: () => "test-parent" },
   });
   const shutdown = () => handlers.get("session_shutdown")?.();
   t.after(shutdown);
@@ -374,6 +377,145 @@ test("the Agent hook sets the agent file's alias, then the default alias", async
   assert.equal(run({ subagent_type: "reviewer" }, "bash"), undefined);
 });
 
+test("pi-subagents keeps its own model selection and agent nicknames", async (t) => {
+  const ext = startExtension(
+    t,
+    CONFIG,
+    {
+      "check.md": "alias: audit\nmodel: alias/strong",
+      "search.md": "alias: fast",
+      "peer.md": "model: inherit",
+    },
+    { tools: ["subagent"] },
+  );
+  emit(ext.handlers, "session_start", {}, ext.ctx);
+  assert.equal(ext.notify.mock.callCount(), 0);
+  for (const model of [undefined, "alias/strong", "vendor/model", "inherit"]) {
+    const input = { agent: "search", model };
+    emit(ext.handlers, "tool_call", { type: "tool_call", toolName: "subagent", input }, ext.ctx);
+    assert.deepEqual(input, { agent: "search", model });
+  }
+  const command = ext.commands.get("model-aliases");
+  assert.ok(command);
+  await command.handler("explain check", ext.ctx);
+  assert.match(
+    ext.notify.mock.calls.at(-1)?.arguments[0],
+    /Alias: strong\nPreset: claude\nTarget: claude-code\/claude-opus/,
+  );
+  await command.handler("explain search", ext.ctx);
+  assert.match(ext.notify.mock.calls.at(-1)?.arguments[0], /No model override/);
+  await command.handler("explain peer", ext.ctx);
+  assert.match(ext.notify.mock.calls.at(-1)?.arguments[0], /Inherits the parent model/);
+});
+
+function childRegistry() {
+  const routers = new Map<string, ExtensionVirtualModel["route"]>();
+  const handlers = new Map<string, Handler>();
+  const pi = {
+    on: (name: string, handler: Handler) => handlers.set(name, handler),
+    registerVirtualModel: (model: ExtensionVirtualModel) => routers.set(model.id, model.route),
+  } as unknown as ExtensionAPI;
+  return { pi, routers, handlers };
+}
+
+async function childModel(
+  { routers }: { routers: Map<string, ExtensionVirtualModel["route"]> },
+  ctx = makeContext("alias"),
+) {
+  const route = routers.get("balanced");
+  assert.ok(route);
+  return (await route(USER_REQUEST, ctx)).model.id;
+}
+
+test("foreground children get the preset at launch without replacing the parent registry", async (t) => {
+  const ext = startExtension(t, CONFIG, {}, { tools: ["subagent"] });
+  emit(ext.handlers, "session_start", {}, ext.ctx);
+  const first = childRegistry();
+  registerSubagent(first.pi);
+  await ext.commands.get("model-aliases")?.handler("use claude-glm", ext.ctx);
+  const second = childRegistry();
+  registerSubagent(second.pi);
+  assert.equal(await childModel(first), "claude-sonnet-5-5");
+  assert.equal(await childModel(second), "glm-5.4");
+  assert.equal(await childModel(ext, ext.ctx), "glm-5.4");
+});
+
+test("detached runners inherit only their parent's preset and register in each child", async (t) => {
+  const ext = startExtension(t, CONFIG, {}, { tools: ["subagents_enable"] });
+  const key = "PI_MODEL_ALIASES_PRESET_test-parent";
+  emit(ext.handlers, "session_start", {}, ext.ctx);
+  assert.equal(process.env[key], "claude");
+  await ext.commands.get("model-aliases")?.handler("use claude-glm", ext.ctx);
+  const preset = process.env[key];
+  assert.equal(preset, "claude-glm");
+  await ext.commands.get("model-aliases")?.handler("use auto", ext.ctx);
+  assert.equal(process.env[key], "claude");
+  ext.shutdown();
+  assert.equal(process.env[key], undefined);
+
+  const env = process.env;
+  try {
+    process.env = { ...env, [key]: preset, PI_SUBAGENT_RUNNER_PID: String(process.pid) };
+    for (const id of ["test-parent", "test-parent", "unrelated"]) {
+      process.env.PI_SUBAGENT_PARENT_SESSION = id;
+      const child = childRegistry();
+      registerExtension(child.pi);
+      emit(child.handlers, "session_start", {}, ext.ctx);
+      assert.equal(await childModel(child), id === "test-parent" ? "glm-5.4" : "glm-5.3");
+    }
+    process.env[key] = "unknown";
+    process.env.PI_SUBAGENT_PARENT_SESSION = "test-parent";
+    const missing = childRegistry();
+    registerExtension(missing.pi);
+    await assert.rejects(childModel(missing), /parent preset "unknown" is missing/);
+  } finally {
+    process.env = env;
+  }
+});
+
+test("a child without a shared registry reads project targets only after trust is established", async (t) => {
+  const cwd = makeAgentDir(t, CONFIG);
+  mkdirSync(join(cwd, ".pi"));
+  writeFileSync(
+    join(cwd, ".pi/model-aliases.json"),
+    JSON.stringify({
+      presets: { glm: { balanced: { provider: "other", model: "project" } } },
+    }),
+  );
+  for (const trusted of [false, true]) {
+    const child = childRegistry();
+    registerSubagent(child.pi);
+    assert.ok(child.routers.has("balanced"));
+    emit(child.handlers, "session_start", {}, { cwd, isProjectTrusted: () => trusted });
+    assert.equal(await childModel(child), trusted ? "project" : "glm-5.3");
+  }
+});
+
+test("explain uses the agent's alias, pin or default and reports strict gaps", async (t) => {
+  const ext = startExtension(
+    t,
+    { ...CONFIG, aliases: ["fast", "balanced", "strong", "rare"], onMissingAlias: "error" },
+    {
+      "reviewer.md": "alias: strong",
+      "pinned.md": "model: vendor/model\nalias: fast",
+    },
+  );
+  emit(ext.handlers, "session_start", {}, ext.ctx);
+  assert.ok(ext.notify.mock.calls.some((c) => /model: vendor\/model overrides alias: fast/.test(c.arguments[0])));
+  const run = async (args: string) => {
+    await ext.commands.get("model-aliases")?.handler(args, ext.ctx);
+    return String(ext.notify.mock.calls.at(-1)?.arguments[0]);
+  };
+  assert.match(
+    await run("explain REVIEWER"),
+    /reviewer\.md\nAlias: strong\nPreset: claude\nTarget: claude-code\/claude-opus-5-5 · high/,
+  );
+  assert.match(await run("explain pinned"), /Pinned model: vendor\/model/);
+  assert.match(await run("explain built-in"), /balanced \(default\)/);
+  assert.match(await run("show"), /rare: error/);
+  assert.match(await run("list"), /rare=error/);
+});
+
 test("the Agent hook leaves calls alone when no preset applies", (t) => {
   const ext = startExtension(t, { presets: CONFIG.presets, defaultAlias: "fast" });
   const input: { subagent_type: string; model?: string } = { subagent_type: "general-purpose" };
@@ -414,7 +556,7 @@ test("/model-aliases shows, lists, applies a preset, stores it in the session an
 
   assert.deepEqual(
     cmd.getArgumentCompletions("")?.map((item) => item.value),
-    ["show", "list", "use"],
+    ["show", "list", "use", "explain"],
   );
   assert.deepEqual(
     cmd.getArgumentCompletions("use cl")?.map((item) => item.value),
