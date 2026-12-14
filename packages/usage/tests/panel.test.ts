@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { filterGroups, formatPlan, type PanelEntry, renderEntry, renderTabs } from "../src/panel.ts";
+import { createPanel, filterGroups, formatPlan, type PanelEntry, renderEntry, renderTabs } from "../src/panel.ts";
 import type { Snapshot } from "../src/usage.ts";
 
 const theme: Pick<Theme, "fg" | "bold" | "style"> = {
@@ -72,6 +72,27 @@ test("keeps the quota groups that match a name fragment and windows without a gr
   assert.deepEqual(groups(["gemini", "claude"]), ["Gemini Models", "Claude and GPT models", undefined]);
   assert.equal(filterGroups(snapshot, []), snapshot);
   assert.equal(filterGroups(snapshot, undefined), snapshot);
+});
+
+test("keeps the close hint visible on narrow panels and only offers switching with multiple providers", () => {
+  const entries = [
+    { name: "Codex", providerId: "openai-codex" },
+    { name: "Claude", providerId: "claude-code" },
+  ];
+  const panel = (count: number) =>
+    createPanel(
+      count,
+      0,
+      () => entries.slice(0, count),
+      () => {},
+      { ...theme, fg: (_, text) => text },
+      { matches: () => false },
+      () => {},
+    );
+  assert.equal(panel(1).render(72).at(-1), "r to refresh · Escape to close");
+  const hints = ["Tab or ←→ to switch providers", "r to refresh", "Escape to close"];
+  assert.equal(panel(2).render(72).at(-1), hints.join(" · "));
+  assert.deepEqual(panel(2).render(40).slice(-3), hints);
 });
 
 test("renderTabs labels duplicate provider names with their providerId", () => {

@@ -25,7 +25,7 @@ Run `/reload` in Pi. These shortcuts work without a config file:
 
 `/clear` starts a new session with Pi's defaults. Your old session stays in `/resume`. Defaults never replace commands already registered by other extensions.
 
-![The alias list maps /clear to /new and /th to /thinking high. Running /th changes the thinking level.](https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/command-aliases/docs/demo.gif)
+![Set th as a shortcut for /thinking high, reload, then run /th to change the thinking level.](https://raw.githubusercontent.com/patrick-lindemann/pi-extensions/main/packages/command-aliases/docs/demo.gif)
 
 [Add shortcuts for plan mode, models and usage](https://github.com/patrick-lindemann/pi-extensions/blob/main/packages/command-aliases/examples/shortcuts.md) or choose your own below.
 

@@ -1,5 +1,5 @@
 import type { KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
-import { type Component, Key, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
+import { type Component, Key, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Display } from "./config/config.ts";
 import { applyColor, formatReset, selectColor } from "./status.ts";
 import { clampPercent, type Snapshot, type UsageWindow } from "./usage.ts";
@@ -70,12 +70,17 @@ export function createPanel(
     render(width) {
       const entries = readEntries();
       const tabs = count > 1 ? [renderTabs(entries, active, theme, width), ""] : [];
-      const hint = count > 1 ? "Tab/←→ switch provider · r refresh · Esc close" : "r refresh · Esc close";
+      const hints = ["r to refresh", "Escape to close"];
+      if (count > 1) {
+        hints.unshift("Tab or ←→ to switch providers");
+      }
+      const hint = hints.join(" · ");
+      const lines = visibleWidth(hint) <= width ? [hint] : hints;
       return [
         ...tabs,
         ...renderEntry(entries[active] as PanelEntry, theme, width),
         "",
-        truncateToWidth(theme.fg("dim", hint), width, ""),
+        ...lines.map((line) => truncateToWidth(theme.fg("dim", line), width, "")),
       ];
     },
     handleInput(data) {

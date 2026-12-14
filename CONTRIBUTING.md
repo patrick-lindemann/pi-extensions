@@ -27,7 +27,15 @@ Keep copyable settings in each package's `examples/` directory. The tests in `te
 
 Each package uses `docs/demo.gif` for both the Pi gallery and its README. Use the same absolute `raw.githubusercontent.com` URL in both places. The npm tarballs omit `docs/`, so relative image links break in readers that resolve paths inside the package. Keep existing image URLs working for older releases.
 
-Record one task per demo. Use an isolated Pi profile, a sample project and fixture replies or balances. Check every frame for stray paths, credentials and missing glyphs. Include the steps in the text so nobody has to wait for the animation to loop. Verify the raw links after merging to `main`.
+Edit `packages/<name>/docs/demo.py` to change the title, keystrokes or sample replies. The footer and usage demos also have a `.mjs` file beside the GIF that renders the extension with sample data. To record on macOS or Linux, install [uv](https://docs.astral.sh/uv/) and make sure Menlo or DejaVu Sans Mono is available.
+
+```sh
+npm ci
+uv run scripts/demos/record.py footer  # replace just packages/footer/docs/demo.gif
+uv run scripts/demos/record.py         # record all demos
+```
+
+The recorder starts the local Pi CLI in a temporary project with an empty profile and a local model server. It needs no credentials. Each run captures live terminal output, so timing and font rendering can vary. Check the GIF for stray paths and missing glyphs. Describe the steps in the README so nobody has to wait for the animation to loop. Verify the raw links after merging to `main`.
 
 ## Releases
 
