@@ -19,7 +19,7 @@ Each package names the oldest Pi it supports as `>=x.y.z` in `peerDependencies`,
 
 ## Changes
 
-Work on `develop` or on a branch from it, and open pull requests into `develop`. Add a line for each change that users see under `## [Unreleased]` in the package's `CHANGELOG.md`.
+Base changes on `develop` and target `develop` with pull requests. Add a line for each change that users see under `## [Unreleased]` in the package's `CHANGELOG.md`.
 
 ## Examples and demos
 
@@ -31,15 +31,15 @@ Record one task per demo. Use an isolated Pi profile, a sample project and fixtu
 
 ## Releases
 
-Each package has its own version and releases on its own. Keep `develop` on `[Unreleased]`; never bump versions on `develop`.
-
-To release one or more packages, create a release branch from `develop` (or `main`), run `npm run release` for each package you want to publish, and open a pull request into `main`:
+Each package has its own version. Leave changes under `[Unreleased]` until you're ready to publish. On `develop`, run `npm run release` once for each package you want to release, then open or update the pull request from `develop` to `main`.
 
 ```sh
-git switch -c release/usage-0.4.0
+git switch develop
 npm run release -- usage minor   # or patch, major, or x.y.z
-git commit -am "Release pi-usage 0.4.0"
-git push -u origin release/usage-0.4.0
+npm run check && npm test
+git add packages/usage/package.json packages/usage/CHANGELOG.md package-lock.json
+git commit -m "Release pi-usage"
+git push origin develop
 ```
 
 The script raises `version` in the package's `package.json`, moves the `[Unreleased]` entries of its `CHANGELOG.md` under the new version, adds the tag link and updates `package-lock.json`. It refuses a release without `[Unreleased]` entries. It does not commit, push or publish.
