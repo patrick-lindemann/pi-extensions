@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-15
+
+### Changed
+
+- Rename the sandboxed shell tool from `plan_bash` to `sandbox`.
+
 ## [0.4.0] - 2026-12-14
 
 ### Added
@@ -57,6 +63,7 @@
 - Configure shortcut, footer visibility, mode labels, and colors in `<agent-dir>/plan.json`.
 
 [Unreleased]: https://github.com/patrick-lindemann/pi-extensions/commits/main/packages/plan
+[0.4.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-plan@0.4.1/packages/plan
 [0.4.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-plan@0.4.0/packages/plan
 [0.3.1]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-plan@0.3.1/packages/plan
 [0.3.0]: https://github.com/patrick-lindemann/pi-extensions/tree/pi-plan@0.3.0/packages/plan
