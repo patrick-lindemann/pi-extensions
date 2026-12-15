@@ -72,7 +72,7 @@ The panel opens on the active model's provider. To open another tab directly, pa
 | Google AI Ultra | `google-ai-ultra`, `google-ai-ultra-*` | monthly pooled allowance, per-model usage share | `generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota` |
 | OpenAI Codex | `openai-codex`, `openai-codex-*` | 5-hour, weekly, model limits, workspace spend, credits | `chatgpt.com/backend-api/wham/usage` |
 | Claude Code / Anthropic | `claude-code`, `claude-bridge`, `anthropic` (and `*-*` variants) | 5-hour, weekly, Fable, Opus, Sonnet, extra usage / spend | `api.anthropic.com/api/oauth/usage` |
-| Antigravity | `antigravity*` | 5-hour and weekly per model group | `agy --print /usage` |
+| Antigravity | `antigravity*`, `agy`, `agy-*` | 5-hour and weekly per model group | `agy --print /usage` |
 | Grok (SuperGrok CLI) | any ID containing `grok` | weekly or monthly credits, prepaid balance | `cli-chat-proxy.grok.com/v1/billing` |
 | xAI (SuperGrok & API) | `xai`, `xai-*` | weekly or monthly credits (`/login xai`) or prepaid balance | `cli-chat-proxy.grok.com/v1/billing` / `management-api.x.ai` |
 | [OpenCode Go](https://opencode.ai/docs/go/#usage) | `opencode-go`, `opencode-go-*`, `opencode` (with a Go key) | rolling 5-hour, weekly, monthly | `opencode.ai/inference/go/v1/usage` (fallback `/zen/go/v1/usage`) |
@@ -94,7 +94,7 @@ Most providers read credentials through Pi's model registry (`getApiKeyAndHeader
 - With [pi-claude-bridge](https://pi.dev/packages/pi-claude-bridge), select a `claude-bridge` model and run `/usage` to check your five-hour and weekly limits. Both `claude-bridge` and `claude-code` read Claude Code's stored login (macOS Keychain or `~/.claude/.credentials.json`). `anthropic` requires Pi's `/login` OAuth token and ignores pay-as-you-go `ANTHROPIC_API_KEY` keys.
 - `openai-codex` requires Pi's ChatGPT OAuth token and ignores pay-as-you-go `OPENAI_API_KEY` keys.
 - `github-copilot` OAuth logins read the original GitHub token stored by Pi in `auth.json` (or `COPILOT_GITHUB_TOKEN` for token auth), rather than Pi's exchanged inference token.
-- `antigravity` runs `agy --print /usage` (uses no tokens). Set `AGY_BIN` if `agy` is not on `PATH`. The panel shows Gemini groups by default. These are [Antigravity quotas](https://antigravity.google/docs/plans), separate from Google AI Ultra and Gemini API billing.
+- `antigravity` (also the `agy` and `agy-<alias>` providers of [pi-agy-bridge](https://pi.dev/packages/@timmyjl12/pi-agy-bridge)) runs `agy --print /usage` (uses no tokens). Set `AGY_BIN` if `agy` is not on `PATH`. The panel shows Gemini groups by default. These are [Antigravity quotas](https://antigravity.google/docs/plans), separate from Google AI Ultra and Gemini API billing.
 - `grok` reads `grok login` tokens from `~/.grok/auth.json` (or `$GROK_HOME`).
 - `xai` uses Pi's `/login xai` OAuth token for SuperGrok credit billing when logged in with OAuth. For API teams without OAuth, inference keys cannot read billing; set `XAI_MANAGEMENT_API_KEY` and `XAI_TEAM_ID`.
 - Regional providers (`zai` vs `zai-coding-cn`, `minimax` vs `minimax-cn`, `moonshotai` vs `moonshotai-cn`, and `xiaomi-token-plan-{ams,sgp,cn}`) route strictly to their matching regional host and never fall back across regions.
@@ -102,6 +102,16 @@ Most providers read credentials through Pi's model registry (`getApiKeyAndHeader
 - Virtual models (`api: "pi-virtual"`, such as `pi-model-aliases`) show no quota until a non-error assistant response confirms the physical backing provider.
 
 DeepSeek, Moonshot, Xiaomi MiMo API, Vercel AI Gateway, and xAI Management API report only balances, so they appear in `/usage` rather than the status line.
+
+### Tested providers
+
+I checked these providers against a real account with `/usage` or the live check on 2026-12-15 (Pi 1.10.0):
+
+- Claude Code (`claude-code`)
+- OpenAI Codex (`openai-codex`)
+- Antigravity (`agy`, through pi-agy-bridge)
+
+The other providers pass offline tests with sample responses only.
 
 ## Try it for one session
 
