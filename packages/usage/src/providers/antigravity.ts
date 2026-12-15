@@ -44,7 +44,7 @@ export class AntigravityProvider extends UsageProvider {
   }
 
   matches(providerId: string): boolean {
-    return providerId.startsWith("antigravity");
+    return providerId.startsWith("antigravity") || providerId === "agy" || providerId.startsWith("agy-");
   }
 
   async fetchUsage(ctx: ProviderContext) {

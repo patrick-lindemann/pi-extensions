@@ -61,6 +61,8 @@ test("matches each supported Pi provider ID and rejects unrelated or unavailable
     "copilot-2": "copilot",
     antigravity: "antigravity",
     "antigravity-2": "antigravity",
+    agy: "antigravity",
+    "agy-work": "antigravity",
     "grok-cli": "grok",
     "pi-grok-build": "grok",
     xai: "xai",
