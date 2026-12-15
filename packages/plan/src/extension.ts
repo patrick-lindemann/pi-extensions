@@ -11,7 +11,7 @@ import { formatStatus, loadConfig } from "./config.ts";
 import { detectSandbox, isWritablePath, type SandboxKind, wrapCommand, writableRoots } from "./sandbox.ts";
 
 const ENTRY_TYPE = "plan-mode";
-const PLAN_BASH = "plan_bash";
+const PLAN_BASH = "sandbox";
 const FILE_TOOLS = new Set(["write", "edit"]);
 const NO_SANDBOX_REASON =
   "bash requires an OS sandbox (macOS sandbox-exec or Linux bwrap), and none is available. Set sandbox.enabled to false in plan.json to allow unsandboxed bash";
@@ -66,7 +66,7 @@ export function registerExtension(pi: ExtensionAPI, options: ExtensionOptions = 
   function syncShellTools(): void {
     const active = pi.getActiveTools();
     if (plan && config.sandbox.enabled) {
-      // An explicit Pi tool allowlist can exclude plan_bash. Never enable it over that choice.
+      // An explicit Pi tool allowlist can exclude sandbox. Never enable it over that choice.
       if (active.includes("bash") && pi.getAllTools().some(({ name }) => name === PLAN_BASH)) {
         pi.setActiveTools(active.map((name) => (name === "bash" ? PLAN_BASH : name)));
       }

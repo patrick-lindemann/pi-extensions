@@ -578,7 +578,7 @@ test("integration: pi-plan blocks @/file:// write escapes", async (t) => {
   assert.equal(existsSync(fileUrlEscape), false);
 });
 
-test("integration: bash override coexists with sandboxed plan_bash", { skip: !detectSandbox() }, async (t) => {
+test("integration: bash override coexists with sandboxed shell", { skip: !detectSandbox() }, async (t) => {
   const cwd = createTempDir(t, "pi-int-plan-sbx-cwd-", existsSync("/var/tmp") ? "/var/tmp" : tmpdir());
   const agentDir = createTempDir(t, "pi-int-plan-sbx-agent-");
   const scratchRoot = createTempDir(t, "pi-int-plan-sbx-root-");
@@ -598,7 +598,7 @@ test("integration: bash override coexists with sandboxed plan_bash", { skip: !de
   faux.setResponses([
     fauxAssistantMessage([
       fauxToolCall("bash", { command: "echo not-sandboxed" }),
-      fauxToolCall("plan_bash", { command: `echo ok > ${JSON.stringify(allowedScratch)}` }),
+      fauxToolCall("sandbox", { command: `echo ok > ${JSON.stringify(allowedScratch)}` }),
     ]),
     fauxAssistantMessage("Done."),
     fauxAssistantMessage([fauxToolCall("bash", { command: "echo build" })]),
@@ -615,7 +615,7 @@ test("integration: bash override coexists with sandboxed plan_bash", { skip: !de
     flagValues: new Map([["plan", true]]),
   });
 
-  assert.ok(session.getActiveToolNames().includes("plan_bash"));
+  assert.ok(session.getActiveToolNames().includes("sandbox"));
   assert.ok(!session.getActiveToolNames().includes("bash"));
   await session.prompt("Test sandboxed shellCommandPrefix");
   assert.equal(bashOverride.mock.callCount(), 0);
@@ -623,7 +623,7 @@ test("integration: bash override coexists with sandboxed plan_bash", { skip: !de
   assert.equal(existsSync(allowedScratch), true);
 
   await session.prompt("/mode build");
-  assert.ok(!session.getActiveToolNames().includes("plan_bash"));
+  assert.ok(!session.getActiveToolNames().includes("sandbox"));
   assert.ok(session.getActiveToolNames().includes("bash"));
   await session.prompt("Run the Bash override in build mode");
   assert.equal(bashOverride.mock.callCount(), 1);
@@ -820,7 +820,7 @@ test("integration: /fork and /tree preserve pi-plan mode per branch and clear se
   const forked = await host.runtime.fork(planLeaf, { position: "at" });
   assert.equal(forked.cancelled, false);
   assert.equal(host.ui.statuses.get("mode"), "⏸ plan");
-  assert.ok(host.session.getActiveToolNames().includes("plan_bash"));
+  assert.ok(host.session.getActiveToolNames().includes("sandbox"));
 });
 
 test("integration: pi-plan --plan blocks powershell tool calls with the sandbox reason", async (t) => {
